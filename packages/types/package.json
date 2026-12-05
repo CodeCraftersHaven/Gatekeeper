@@ -1,0 +1,12 @@
+{
+    "name": "@gatekeeper/types",
+    "version": "1.0.0",
+    "description": "Shared types for the Gatekeeper Ecosystem",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "license": "ISC",
+    "type": "module",
+    "scripts": {
+        "build": "tsc"
+    }
+}

@@ -1,0 +1,51 @@
+{
+  "name": "gatekeeper",
+  "version": "1.0.0",
+  "description": "Bundled package for the Gatekeeper Ecosystem",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently --names api,dash,bot --prefix name \"pnpm --filter @gatekeeper/api run dev\" \"pnpm --filter @gatekeeper/dash run dev\" \"pnpm --filter @gatekeeper/bot run dev\"",
+    "docker:prod": "docker compose --env-file .env.production up --build",
+    "build": "pnpm --recursive --if-present run build",
+    "test": "pnpm --recursive --if-present run test",
+    "lint": "pnpm --recursive --if-present run lint",
+    "eslint": "eslint . --ext .ts,.tsx",
+    "pretty": "prettier **/*.ts -w",
+    "api:build": "pnpm --filter @gatekeeper/api exec tsc",
+    "api:start": "pnpm --filter @gatekeeper/api exec node dist/index.js",
+    "bot:build": "pnpm --filter @gatekeeper/bot run build",
+    "bot:start": "pnpm --filter @gatekeeper/bot exec node .",
+    "database:build": "pnpm --filter @gatekeeper/database exec tsc",
+    "database:generate": "pnpm --filter @gatekeeper/database exec prisma generate",
+    "database:db-push": "pnpm --filter @gatekeeper/database exec prisma db push",
+    "dash:dev": "pnpm --filter @gatekeeper/dash exec vite --host 0.0.0.0",
+    "dash:build": "pnpm --filter @gatekeeper/dash exec tsc && pnpm --filter @gatekeeper/dash exec vite build",
+    "dash:preview": "pnpm --filter @gatekeeper/dash exec vite preview --host 0.0.0.0 --port 8990",
+    "config:build": "pnpm --filter @gatekeeper/config exec tsc",
+    "config:dev": "pnpm --filter @gatekeeper/config exec tsc --watch",
+    "types:build": "pnpm --filter @gatekeeper/types exec tsc",
+    "canvas:build": "pnpm --filter @gatekeeper/canvas run build"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.2",
+    "@typescript-eslint/eslint-plugin": "^8.59.2",
+    "@typescript-eslint/parser": "^8.59.2",
+    "concurrently": "^10.0.5",
+    "eslint": "^10.12.0",
+    "prettier": "^3.0.0",
+    "prisma": "^7.8.0",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "^7.8.0",
+    "@prisma/client": "7.10.0"
+  },
+  "license": "ISC"
+}

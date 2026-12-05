@@ -1,0 +1,11 @@
+{
+  "extends": "./packages/config/tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@gatekeeper/config": ["./packages/config/dist/index.js"],
+      "@gatekeeper/canvas": ["./packages/canvas/dist/index.js"]
+    }
+  },
+  "exclude": ["node_modules", "./dist"],
+  "types": ["node"]
+}

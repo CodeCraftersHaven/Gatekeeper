@@ -1,0 +1,20 @@
+import type { FastifyInstance } from "fastify";
+import authRoutes from "./auth.js";
+import guildRoutes from "./guilds.js";
+import statsRoutes from "./stats.js";
+import reactionRoleRoutes from "./reaction-roles.js";
+import economyRoutes from "./economy.js";
+import stickyRoutes from "./sticky.js";
+import containerRoutes from "./containers.js";
+
+export default async function router(
+    fastify: FastifyInstance,
+) {
+    await fastify.register(authRoutes, { prefix: "/auth" });
+    await fastify.register(guildRoutes, { prefix: "/guilds" });
+    await fastify.register(statsRoutes, { prefix: "/stats" });
+    await fastify.register(reactionRoleRoutes, { prefix: "/guilds" });
+    await fastify.register(economyRoutes, { prefix: "/guilds" });
+    await fastify.register(stickyRoutes, { prefix: "/guilds" });
+    await fastify.register(containerRoutes, { prefix: "/guilds" });
+}

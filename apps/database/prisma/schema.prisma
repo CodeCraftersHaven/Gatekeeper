@@ -1,0 +1,424 @@
+datasource db {
+    provider = "postgresql"
+}
+
+generator client {
+    provider = "prisma-client-js"
+}
+
+//Reaction Roles
+model ReactionRole {
+    id          String              @id
+    gID         String
+    messageId   String
+    channelId   String
+    title       String
+    description String
+    roles       ReactionRoleEntry[] @relation("ReactionRoleEntries")
+}
+
+model ReactionRoleEntry {
+    id             String       @id
+    reactionRoleId String
+    reactionRole   ReactionRole @relation("ReactionRoleEntries", fields: [reactionRoleId], references: [id], onDelete: Cascade)
+    roleId         String
+    emoji          String
+}
+
+model SystemSetupPanel {
+    id        String @id
+    gID       String
+    system    String
+    channelId String
+    messageId String
+    note      String @default("")
+
+    @@unique([gID, system])
+}
+
+// Economy
+model MoneyUser {
+    id       String        @id
+    username String
+    nickname String?
+    bank     Int           @default(0)
+    wallets  MoneyWallet[]
+}
+
+model MoneyWallet {
+    userId   String
+    serverId String
+    wallet   Int    @default(0)
+
+    user MoneyUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@id([userId, serverId])
+}
+
+model EconomySettings {
+    gID              String @id
+    currencyName     String @default("Coins")
+    bankName         String @default("Bank")
+    currencyImageUrl String @default("")
+    bankImageUrl     String @default("")
+}
+
+model EconomyItem {
+    id       String @id
+    userId   String
+    serverId String
+    item     String
+    quantity Int    @default(0)
+
+    @@unique([userId, serverId, item])
+}
+
+model EconomyItemDefinition {
+    id       String @id
+    serverId String
+    item     String
+    game     String
+    value    Int
+
+    @@unique([serverId, item])
+    @@index([serverId, game])
+}
+
+model EconomyFarmPlot {
+    id                    String    @id
+    userId                String
+    serverId              String
+    seed                  String
+    crop                  String
+    plantedAt             DateTime  @default(now())
+    readyAt               DateTime
+    notificationChannelId String    @default("")
+    notificationMessageId String    @default("")
+    completionNotifiedAt  DateTime?
+
+    @@unique([userId, serverId])
+}
+
+model EconomyCraftJob {
+    id                    String    @id
+    userId                String
+    serverId              String
+    recipe                String
+    output                String
+    quantity              Int       @default(1)
+    startedAt             DateTime  @default(now())
+    readyAt               DateTime
+    notificationChannelId String    @default("")
+    notificationMessageId String    @default("")
+    completionNotifiedAt  DateTime?
+
+    @@unique([userId, serverId])
+}
+
+model EconomyBoost {
+    id         String   @id
+    userId     String
+    serverId   String
+    recipe     String
+    multiplier Float
+    expiresAt  DateTime
+
+    @@unique([userId, serverId])
+}
+
+model EconomyListing {
+    id        String   @id
+    sellerId  String
+    serverId  String
+    item      String
+    quantity  Int
+    priceEach Int
+    createdAt DateTime @default(now())
+
+    @@index([serverId, item])
+}
+
+model EconomyGameSession {
+    id           String                   @id
+    serverId     String
+    game         String
+    leaderId     String
+    invitesOpen  Boolean                  @default(false)
+    status       String                   @default("active")
+    startedAt    DateTime                 @default(now())
+    readyAt      DateTime
+    participants EconomyGameParticipant[]
+}
+
+model EconomyGameParticipant {
+    sessionId String
+    userId    String
+    session   EconomyGameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+    @@id([sessionId, userId])
+}
+
+model Member {
+    id        Int    @id @default(dbgenerated("(floor(random() * (2147483647 - 1 + 1)) + 1)::int"))
+    messageId String
+    memberId  String @unique
+}
+
+model Guild {
+    gID                      String  @id @unique
+    gName                    String
+    announcementsChannelId   String  @default("")
+    rolesChannelId           String  @default("")
+    modC                     String  @default("")
+    gamingChannelId          String  @default("")
+    taskLogsChannelId        String  @default("")
+    nonVerifiedRoleId        String  @default("")
+    verifiedRole             String  @default("")
+    reactionMessageId        String  @default("")
+    verificationMode         String  @default("reaction")
+    verificationPasswordHash String  @default("")
+    leaveEnabled             Boolean @default(false)
+    leaveChannelId           String  @default("")
+    introC                   String  @default("")
+}
+
+model ServerStats {
+    id            Int    @id @default(dbgenerated("(floor(random() * (2147483647 - 1 + 1)) + 1)::int"))
+    gID           String @unique
+    userCount     Int    @default(0)
+    botCount      Int    @default(0)
+    allCount      Int    @default(0)
+    userCountChan String @default("")
+    botCountChan  String @default("")
+    allCountChan  String @default("")
+    categoryId    String @default("")
+}
+
+// Birthday System
+model BirthdayEntry {
+    userID        String                 @id
+    date          String
+    nickname      String?
+    username      String
+    subscriptions BirthdaySubscription[]
+}
+
+model Birthday {
+    id            Int                    @id @default(dbgenerated("(floor(random() * (2147483647 - 1 + 1)) + 1)::int"))
+    gID           String                 @unique
+    settings      BirthdaySettings       @relation(fields: [settingsId], references: [gID])
+    settingsId    String                 @unique
+    subscriptions BirthdaySubscription[]
+}
+
+model BirthdaySettings {
+    gID               String    @id @unique
+    enabled           Boolean   @default(false)
+    announceChannelId String    @default("")
+    logChannelId      String    @default("")
+    logMessageId      String    @default("")
+    monthLogMessageId String    @default("")
+    birthday          Birthday?
+}
+
+model BirthdaySubscription {
+    userID   String
+    gID      String
+    user     BirthdayEntry @relation(fields: [userID], references: [userID], onDelete: Cascade)
+    birthday Birthday      @relation(fields: [gID], references: [gID], onDelete: Cascade)
+
+    @@id([userID, gID])
+}
+
+// Counting System
+model Counter {
+    gID           String         @id @unique
+    channel       String
+    active        Boolean        @default(false)
+    count         Int
+    lastUser      String?
+    lastCount     Int?
+    highestCount  Int
+    recordPending Boolean        @default(false)
+    users         CountingUser[]
+}
+
+model CountingUser {
+    id        String   @id
+    coins     Int
+    counter   Counter? @relation(fields: [counterId], references: [gID])
+    counterId String?
+}
+
+// Welcome System
+model WelcomeSettings {
+    gID                  String  @id @unique
+    enabled              Boolean @default(false)
+    channelId            String  @default("")
+    backgroundUrl        String  @default("")
+    avatarPosition       String  @default("middle")
+    mode                 String  @default("image")
+    embedTitle           String  @default("")
+    embedDescription     String  @default("")
+    embedColor           String  @default("#5865F2")
+    embedAuthor          String  @default("")
+    embedTimestamp       Boolean @default(false)
+    embedFields          String  @default("[]")
+    embedImageUrl        String  @default("")
+    containerExtraText   String  @default("")
+    containerImageUrl    String  @default("")
+    containerGalleryUrls String  @default("")
+    containerSeparators  Boolean @default(true)
+}
+
+model CustomWelcomeMessages {
+    memberId      String   @id @unique
+    random        Boolean
+    singleMessage String?
+    messagesArray String[]
+}
+
+model BotWelcomeMessages {
+    gID           String   @id @unique
+    singleMessage Boolean  @default(true)
+    messagesArray String[]
+}
+
+//Task System
+model TaskMessages {
+    messageId String @id @unique
+}
+
+// Leveling System
+model LevelSettings {
+    gID               String  @id @unique
+    enabled           Boolean @default(false)
+    channel           String?
+    firstReward       Int     @default(1200)
+    secondReward      Int     @default(900)
+    thirdReward       Int     @default(700)
+    participantReward Int     @default(100)
+    weeklyKey         String  @default("")
+}
+
+model LevelUser {
+    userId   String
+    serverId String
+    xp       Int    @default(0)
+    weeklyXp Int    @default(0)
+
+    @@id([userId, serverId])
+    @@index([serverId, xp])
+}
+
+model LevelWeeklyReward {
+    id        String   @id
+    serverId  String
+    weekKey   String
+    userId    String
+    place     Int
+    amount    Int
+    createdAt DateTime @default(now())
+
+    @@unique([serverId, weekKey, userId])
+}
+
+//Custom Application System
+model CustomAppSettings {
+    gID                  String      @id @unique
+    enabled              Boolean     @default(false)
+    applicationChannelId String      @default("")
+    threadEnabled        Boolean     @default(false)
+    threadRoleIds        String[]
+    apps                 CustomApp[] @relation("CustomAppSettingsApps")
+}
+
+model CustomApp {
+    id                String            @id @unique
+    gID               String
+    position          String
+    questions         String[]
+    customAppSettings CustomAppSettings @relation("CustomAppSettingsApps", fields: [gID], references: [gID], onDelete: Cascade)
+
+    @@index([gID])
+}
+
+model User {
+    avatar    String?
+    createdAt DateTime @default(now())
+    id        String   @id
+    username  String
+}
+
+model Sticky {
+    id                    String          @id @default(cuid())
+    channelId             String
+    messageId             String          @default("")
+    mode                  StickyType      @default(Text)
+    content               String          @default("")
+    title                 String          @default("")
+    description           String          @default("")
+    color                 String          @default("#5865F2")
+    stickySettings        StickySettings? @relation(fields: [stickySettingsGuildId], references: [guildId], onDelete: Cascade)
+    stickySettingsGuildId String?
+
+    @@unique([stickySettingsGuildId, channelId])
+}
+
+model StickySettings {
+    guildId       String     @id
+    enabled       Boolean    @default(false)
+    logsChannelId String     @default("")
+    mode          StickyType @default(Embed)
+    stickies      Sticky[]
+}
+
+enum StickyType {
+    Text
+    Embed
+    Container
+}
+
+model Dailies {
+    id      String  @id @default(cuid())
+    guildId String  @unique
+    dailies Daily[]
+}
+
+model Daily {
+    id             String    @id @default(cuid())
+    type           DailyType @unique
+    channelId      String
+    roleId         String
+    messageId      String?
+    dailies        Dailies?  @relation(fields: [dailiesGuildId], references: [guildId], onDelete: Cascade)
+    dailiesGuildId String
+    enabled        Boolean   @default(false)
+}
+
+enum DailyType {
+    QOTD
+    FOTD
+    JOTD
+    AFFIRMATION
+    MEME
+}
+
+model IgnoredDailyTypes {
+    type DailyType
+    id   String    @id
+}
+
+// Container System
+model ContainerTemplate {
+    id        String   @id @default(cuid())
+    guildId   String
+    name      String
+    content   String
+    createdBy String
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@unique([guildId, name])
+    @@index([guildId])
+}

@@ -1,0 +1,14 @@
+{
+  "name": "@gatekeeper/database",
+  "version": "1.0.0",
+  "description": "Database module for the Gatekeeper Ecosystem",
+  "main": "dist/index.js",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@gatekeeper/config": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc"
+  }
+}
