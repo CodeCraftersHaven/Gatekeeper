@@ -4,7 +4,7 @@ import { Service } from '@sern/handler';
 import { lobsterFontFamily, registerCanvasFonts, welcomeEmojis } from '#utils';
 
 export type AvatarPosition = 'left' | 'middle' | 'right';
-export const defaultWelcomeBackgroundUrl = 'https://i.imgur.com/RCiKhGl.png';
+export const defaultWelcomeBackgroundUrl = 'https://i.imgur.com/Elc3vro.png';
 
 const loadWelcomeBackground = async (url: string) => {
   try {
