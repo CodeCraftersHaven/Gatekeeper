@@ -60,4 +60,4 @@ FROM node:22-alpine AS dash
 WORKDIR /app
 COPY --from=builder /app/apps/dash/dist /app/dist
 RUN pnpm install -g serve
-CMD ["serve", "-s", "/app/dist", "-l", "8990"]
+CMD ["serve", "-s", "/app/dist", "-l", "9500"]
