@@ -6,7 +6,7 @@
   "scripts": {
     "predev": "npm run build",
     "dev": "concurrently --names api,dash,bot --prefix name \"npm run dev --workspace=@gatekeeper/api\" \"npm run dev --workspace=@gatekeeper/dash\" \"npm run dev --workspace=@gatekeeper/bot\"",
-    "docker:prod": "docker compose --env-file .env.production up --build",
+    "docker:prod": "",
     "build": "npm run config:build && npm run types:build && npm run canvas:build && npm run database:generate && npm run database:build && npm run api:build && npm run bot:build && npm run dash:build",
     "test": "npm run test --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
@@ -35,18 +35,18 @@
     "node": ">=18.0.0"
   },
   "devDependencies": {
+    "@prisma/client": "^7.10.1",
     "@types/node": "^26.6.2",
     "@typescript-eslint/eslint-plugin": "^8.59.2",
     "@typescript-eslint/parser": "^8.59.2",
     "concurrently": "^10.0.5",
     "eslint": "^10.12.0",
     "prettier": "^3.0.0",
-    "prisma": "^7.8.0",
+    "prisma": "^7.10.1",
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "@prisma/adapter-pg": "^7.8.0",
-    "@prisma/client": "7.10.0"
+    "@prisma/adapter-pg": "^7.8.0"
   },
   "license": "ISC"
 }

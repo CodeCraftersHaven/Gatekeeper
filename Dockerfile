@@ -31,15 +31,10 @@ COPY . .
 ENV npm_config_build_from_source=true
 RUN npm ci --include=dev
 
+RUN npm install -g @sern/cli
 RUN npm run config:build
 RUN npm run database:generate
 RUN npm run build
-
-# --- Migrate Stage (one-off db-push, run manually or via docker-compose job) ---
-FROM node:22-alpine AS migrate
-WORKDIR /app
-COPY --from=builder /app /app
-CMD ["npm", "run", "database:db-push"]
 
 # --- API Production Stage ---
 FROM node:22-alpine AS api

@@ -1,19 +1,4 @@
 services:
-  db-push:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: migrate
-      args:
-        NODE_ENV: production
-    restart: "no"
-    env_file:
-      - .env
-    environment:
-      NODE_ENV: production
-    networks:
-      - db-net
-
   api:
     build:
       context: .
@@ -25,9 +10,6 @@ services:
         API_BASE_URL: ${API_BASE_URL}
         DISCORD_REDIRECT_URI: ${DISCORD_REDIRECT_URI}
     restart: always
-    depends_on:
-      db-push:
-        condition: service_completed_successfully
     env_file:
       - .env
     environment:
@@ -72,9 +54,6 @@ services:
         API_BASE_URL: ${API_BASE_URL}
         DISCORD_REDIRECT_URI: ${DISCORD_REDIRECT_URI}
     restart: always
-    depends_on:
-      db-push:
-        condition: service_completed_successfully
     env_file:
       - .env
     environment:
