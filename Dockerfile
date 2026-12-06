@@ -29,35 +29,35 @@ COPY . .
 # Install all dependencies (force native modules like canvas to build from source
 # against the musl/Alpine dev libs above, instead of downloading glibc prebuilds)
 ENV npm_config_build_from_source=true
-RUN pnpm install --include=dev
-RUN pnpm install -g serve @sern/cli
+RUN npm ci --include=dev
 
-RUN pnpm run database:generate
-RUN pnpm run build
+RUN npm run config:build
+RUN npm run database:generate
+RUN npm run build
 
 # --- Migrate Stage (one-off db-push, run manually or via docker-compose job) ---
 FROM node:22-alpine AS migrate
 WORKDIR /app
 COPY --from=builder /app /app
-CMD ["pnpm", "run", "database:db-push"]
+CMD ["npm", "run", "database:db-push"]
 
 # --- API Production Stage ---
 FROM node:22-alpine AS api
 WORKDIR /app
 RUN apk add --no-cache cairo pango jpeg giflib librsvg fontconfig ttf-dejavu
 COPY --from=builder /app /app
-CMD ["pnpm", "run", "api:start"]
+CMD ["npm", "run", "api:start"]
 
 # --- Bot Production Stage ---
 FROM node:22-alpine AS bot
 WORKDIR /app
 RUN apk add --no-cache cairo pango jpeg giflib librsvg fontconfig ttf-dejavu
 COPY --from=builder /app /app
-CMD ["pnpm", "run", "bot:start"]
+CMD ["npm", "run", "bot:start"]
 
 # --- Dashboard Production Stage ---
 FROM node:22-alpine AS dash
 WORKDIR /app
 COPY --from=builder /app/apps/dash/dist /app/dist
-RUN pnpm install -g serve
+RUN npm install -g serve
 CMD ["serve", "-s", "/app/dist", "-l", "9500"]

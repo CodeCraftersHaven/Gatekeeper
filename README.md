@@ -13,6 +13,24 @@
 
 Gatekeeper is a Discord community bot and administration dashboard for managing server systems, moderation-adjacent workflows, community utilities, birthdays, welcome experiences, reaction roles, counting, and a persistent server economy.
 
+## Development
+
+The repository uses npm workspaces for the packages in `apps/` and `packages/`.
+Install dependencies from the repository root with `npm ci`. With the project
+environment configured in `.env`, generate the database client and build:
+
+```sh
+npm run config:build
+npm run database:generate
+npm run build
+```
+
+The checked-in npm configuration uses legacy peer dependency resolution because
+the current TypeScript version exceeds some dependencies' declared peer ranges.
+Run all development services with `npm run dev`, or target a workspace with
+`npm run dev --workspace=@gatekeeper/api`. Build and start the production
+containers with `npm run docker:prod`.
+
 The project is organized around four connected experiences:
 
 - A Discord bot for members and administrators

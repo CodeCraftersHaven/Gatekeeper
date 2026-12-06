@@ -4,80 +4,71 @@ declare var __VERSION__: string
 declare namespace NodeJS {
     interface ProcessEnv {
         LESSOPEN:string
-        AUTO_LOCAL_ROUTING:string
-        RUBBER_DUCK_AGENT:string
-        COPILOT_EXP_COPILOT_CLI_EXECUTION_SUBAGENT:string
         MAIL:string
         AI_AGENT:string
         USER:string
         SSH_CLIENT:string
         npm_config_user_agent:string
+        GIT_EDITOR:string
         GIT_ASKPASS:string
         BUN_INSTALL:string
         npm_node_execpath:string
         SHLVL:string
+        COPILOT_AGENT:string
+        BROWSER:string
+        npm_config_noproxy:string
         HOME:string
-        GIT_CONFIG_COUNT:string
-        OLDPWD:string
-        COPILOT_CLI_RUN_AS_NODE:string
+        TERM_PROGRAM_VERSION:string
+        VSCODE_IPC_HOOK_CLI:string
         npm_package_json:string
         PYENV_SHELL:string
-        SUDO_ASKPASS:string
-        COPILOT_CLI:string
-        SSH_ASKPASS:string
-        ANTHROPIC_ADVISOR:string
-        COPILOT_HOME:string
+        npm_package_engines_node:string
+        VSCODE_GIT_ASKPASS_MAIN:string
+        VSCODE_GIT_ASKPASS_NODE:string
+        npm_config_userconfig:string
+        npm_config_local_prefix:string
+        VSCODE_PYTHON_AUTOACTIVATE_GUARD:string
+        COLORTERM:string
+        COLOR:string
         DEBUGINFOD_URLS:string
-        GIT_OPTIONAL_LOCKS:string
-        GCM_INTERACTIVE:string
         LOGNAME:string
-        pnpm_config_verify_deps_before_run:string
         _:string
-        SKILL_CHAR_BUDGET:string
-        npm_config_registry:string
-        COPILOT_ASKPASS_ENDPOINT:string
-        WINML_LOCAL_MODELS:string
-        GIT_CONFIG_VALUE_0:string
+        npm_config_prefix:string
+        npm_config_npm_version:string
+        TERM:string
+        npm_config_cache:string
+        HISTCONTROL:string
+        npm_config_node_gyp:string
         PATH:string
-        GIT_CONFIG_VALUE_1:string
-        CLAUDE_CODE_DISABLE_PRECOMPACT_SKIP:string
-        npm_package_name:string
         NODE:string
-        GIT_CONFIG_VALUE_2:string
-        npm_config_only_allow_trusted_dependencies:string
-        npm_config_frozen_lockfile:string
-        SSH_ASKPASS_REQUIRE:string
-        GIT_CONFIG_VALUE_3:string
+        npm_package_name:string
+        npm_config_legacy_peer_deps:string
+        LANG:string
         DOTNET_BUNDLE_EXTRACT_BASE_DIR:string
         LS_COLORS:string
+        VSCODE_GIT_IPC_HANDLE:string
+        TERM_PROGRAM:string
         npm_lifecycle_script:string
-        COPILOT_AGENT_SESSION_ID:string
+        DEBIAN_FRONTEND:string
         SHELL:string
-        COPILOT_RUNTIME_PROCESS_FILE_LOGGING:string
-        GIT_TERMINAL_PROMPT:string
         npm_package_version:string
         npm_lifecycle_event:string
-        npm_config_verify_deps_before_run:string
-        GIT_CONFIG_KEY_0:string
         LESSCLOSE:string
-        GIT_CONFIG_KEY_1:string
-        npm_config_npm_globalconfig:string
-        GIT_CONFIG_KEY_2:string
-        COPILOT_MCP_APPS:string
-        GIT_CONFIG_KEY_3:string
+        VSCODE_GIT_ASKPASS_EXTRA_ARGS:string
+        GIT_PAGER:string
         npm_config_globalconfig:string
+        npm_config_init_module:string
         PWD:string
-        AUTO_APPROVAL:string
+        GIT_MERGE_AUTOEDIT:string
         npm_execpath:string
+        COPILOT_DEBUG_NONCE:string
         SSH_CONNECTION:string
         PYENV_ROOT:string
-        COPILOT_ENABLE_BUILTIN_GITHUB_MCP:string
-        npm_config__jsr_registry:string
+        npm_config_global_prefix:string
+        npm_config_allow_scripts:string
         npm_command:string
-        PNPM_SCRIPT_SRC_DIR:string
-        COPILOT_EXP_COPILOT_CLI_EXECUTION_SUBAGENT_MODEL:string
-        COPILOT_CLI_ENABLED_FEATURE_FLAGS:string
         PNPM_HOME:string
         INIT_CWD:string
+        EDITOR:string
     }
 }

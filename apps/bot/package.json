@@ -18,9 +18,9 @@
   "license": "UNLICENSED",
   "dependencies": {
     "@napi-rs/canvas": "^1.0.8",
-    "@gatekeeper/canvas": "workspace:*",
-    "@gatekeeper/config": "workspace:*",
-    "@gatekeeper/database": "workspace:*",
+    "@gatekeeper/canvas": "1.0.0",
+    "@gatekeeper/config": "1.0.0",
+    "@gatekeeper/database": "1.0.0",
     "@sern/handler": "^4.2.4",
     "@sern/publisher": "^1.1.4",
     "@spark.ts/logger": "^1.4.0",
