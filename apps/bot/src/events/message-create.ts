@@ -17,20 +17,6 @@ export default eventModule({
         await Service('sticky').handleMessage(message.guild.id, message.channel.id);
         const prisma = Service('prisma');
         const msg = message.content.toLowerCase();
-        const prefixRegex = new RegExp(`^(<@!?${message.client.user.id}>)\\s*`);
-
-        if (prefixRegex.test(message.content)) {
-            await message.delete();
-            const stamp = `${message.client.readyTimestamp! / 1000}`;
-            if (message.channel.isTextBased()) {
-                const sent = await (message.channel as TextChannel).send(
-                    `${message.member}, I have been online since <t:${parseInt(stamp)}:R>`
-                );
-                setTimeout(async () => {
-                    await sent.delete();
-                }, 10000);
-            }
-        }
 
         const counter = await prisma.counter.findUnique({ where: { gID: message.guild.id } });
         if (counter?.active && counter.channel === message.channel.id) {
