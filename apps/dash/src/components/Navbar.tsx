@@ -9,8 +9,8 @@ export function Navbar() {
     <header className="sticky top-0 z-10 border-b border-white/10 bg-discord-dark/80 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">
         <Link to="/" className="flex items-center gap-2 text-lg font-semibold text-white">
-          <span className="grid h-8 w-8 place-items-center rounded-lg bg-discord-blurple text-sm">🌳</span>
-          Orchard
+          <img src="/favicon.ico" alt="" className="h-8 w-8 object-contain" />
+          Gatekeeper
         </Link>
 
         {/* <nav className="hidden items-center gap-6 text-sm text-slate-300 md:flex">

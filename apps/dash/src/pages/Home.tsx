@@ -68,7 +68,7 @@ export function Home() {
                         </h1>
 
                         <p className="mt-3 max-w-xl text-lg text-slate-300">
-                            Orchard helps server owners automate welcoming rituals, birthday moments, and day-to-day
+                            Gatekeeper helps server owners automate welcoming rituals, birthday moments, and day-to-day
                             tasks so your community feels active and cared for.
                         </p>
 
@@ -114,7 +114,7 @@ export function Home() {
                             <div className="rounded-2xl border border-white/10 bg-[#121722] p-4">
                                 <div className="flex items-center justify-between">
                                     <div>
-                                        <p className="text-xs uppercase tracking-[0.2em] text-slate-400">Orchard overview</p>
+                                        <p className="text-xs uppercase tracking-[0.2em] text-slate-400">Gatekeeper overview</p>
                                         <h2 className="mt-2 text-2xl font-semibold text-white">Guild pulse</h2>
                                     </div>
                                     <div className="rounded-full bg-discord-green/15 px-2.5 py-1 text-xs font-medium text-discord-green">
@@ -140,7 +140,7 @@ export function Home() {
 
                 <section className="mt-8">
                     <div className="mb-4 max-w-2xl">
-                        <p className="text-sm font-medium uppercase tracking-[0.2em] text-slate-400">Why Orchard</p>
+                        <p className="text-sm font-medium uppercase tracking-[0.2em] text-slate-400">Why Gatekeeper?</p>
                         <h2 className="mt-2 text-2xl font-bold text-white">Built for communities that want to feel alive.</h2>
                     </div>
 

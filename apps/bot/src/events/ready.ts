@@ -48,6 +48,6 @@ export default eventModule({
 ╚${divider}╝
         `.trim());
 
-    client.user.setActivity("over the palace 🍎", { type: 3 });
+    client.user.setActivity("over the palace", { type: 3 });
   }
 });

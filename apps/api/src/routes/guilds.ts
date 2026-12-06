@@ -8,6 +8,7 @@ import {
   createBotCategory,
   setBotChannelParent,
   positionBotChannel,
+  updateBotChannelName,
   updateBotChannelPermissions,
   getBotInviteUrl,
   getCurrentUserGuilds,
@@ -148,6 +149,9 @@ export default async function guildRoutes(fastify: FastifyInstance) {
             statsUsersChannel: stats?.userCountChan ?? "",
             statsBotsChannel: stats?.botCountChan ?? "",
             statsCategoryId: stats?.categoryId ?? "",
+            statsAllName: stats?.allCountName ?? "Total Members",
+            statsUsersName: stats?.userCountName ?? "Users",
+            statsBotsName: stats?.botCountName ?? "Bots",
             verificationChannelId: verificationPanel?.channelId ?? "",
             verificationPanelMessageId: verificationPanel?.messageId ?? "",
             verificationMode: guild?.verificationMode ?? "reaction",
@@ -227,7 +231,7 @@ export default async function guildRoutes(fastify: FastifyInstance) {
         "reactionMessageID", "welcomeC", "welcomeAvatarPosition", "welcomeBackgroundUrl", "welcomeMode", "welcomeEmbedTitle", "welcomeEmbedDescription", "welcomeEmbedColor", "welcomeEmbedAuthor", "welcomeEmbedTimestamp", "welcomeEmbedFields", "welcomeContainerExtraText", "welcomeContainerImageUrl", "welcomeContainerGalleryUrls", "welcomeContainerSeparators", "leaveC", "introC",
         "botWelcomeMessage", "botWelcomeMultiple",
         "economyCurrencyName", "economyBankName", "economyCurrencyImageUrl", "economyBankImageUrl",
-        "statsAllChannel", "statsUsersChannel", "statsBotsChannel", "statsCategoryId",
+        "statsAllChannel", "statsUsersChannel", "statsBotsChannel", "statsCategoryId", "statsAllName", "statsUsersName", "statsBotsName",
       ] as const;
 
       try {
@@ -301,45 +305,41 @@ export default async function guildRoutes(fastify: FastifyInstance) {
         if (typeof request.body?.levelSecondReward === "number") levelData.secondReward = Math.max(0, request.body.levelSecondReward);
         if (typeof request.body?.levelThirdReward === "number") levelData.thirdReward = Math.max(0, request.body.levelThirdReward);
         if (typeof request.body?.levelParticipantReward === "number") levelData.participantReward = Math.max(0, request.body.levelParticipantReward);
-        const statsData: { allCountChan?: string; userCountChan?: string; botCountChan?: string; categoryId?: string } = {};
+        const statsData: { allCountChan?: string; userCountChan?: string; botCountChan?: string; categoryId?: string; allCountName?: string; userCountName?: string; botCountName?: string } = {};
         if (typeof data.statsAllChannel === "string") statsData.allCountChan = data.statsAllChannel;
         if (typeof data.statsUsersChannel === "string") statsData.userCountChan = data.statsUsersChannel;
         if (typeof data.statsBotsChannel === "string") statsData.botCountChan = data.statsBotsChannel;
         if (typeof data.statsCategoryId === "string") statsData.categoryId = data.statsCategoryId;
-        if (request.body?.statsCreateMissing === true || statsData.categoryId || typeof request.body?.statsPlacement === "string") {
+        if (request.body?.statsCreateMissing === true || statsData.categoryId) {
+          const existingStats = await fastify.prisma.serverStats.findUnique({ where: { gID: guildId } });
           const names = {
-            all: typeof request.body.statsAllName === "string" && request.body.statsAllName.trim() ? request.body.statsAllName.trim() : "All",
-            users: typeof request.body.statsUsersName === "string" && request.body.statsUsersName.trim() ? request.body.statsUsersName.trim() : "Users",
-            bots: typeof request.body.statsBotsName === "string" && request.body.statsBotsName.trim() ? request.body.statsBotsName.trim() : "Bots",
+            all: typeof data.statsAllName === "string" && data.statsAllName.trim() ? data.statsAllName.trim() : existingStats?.allCountName ?? "Total Members",
+            users: typeof data.statsUsersName === "string" && data.statsUsersName.trim() ? data.statsUsersName.trim() : existingStats?.userCountName ?? "Users",
+            bots: typeof data.statsBotsName === "string" && data.statsBotsName.trim() ? data.statsBotsName.trim() : existingStats?.botCountName ?? "Bots",
           };
+          statsData.allCountName = names.all;
+          statsData.userCountName = names.users;
+          statsData.botCountName = names.bots;
           const overwrites = [
             { id: guildId, allow: "1024", deny: "1048576" },
             ...(typeof previousGuild?.nonVerifiedRoleId === "string" && previousGuild.nonVerifiedRoleId ? [{ id: previousGuild.nonVerifiedRoleId, deny: "1025024" }] : []),
             ...(typeof previousGuild?.verifiedRole === "string" && previousGuild.verifiedRole ? [{ id: previousGuild.verifiedRole, allow: "1024", deny: "1048576" }] : []),
           ];
-          const existingStats = await fastify.prisma.serverStats.findUnique({ where: { gID: guildId } });
           const statsCategory = statsData.categoryId || existingStats?.categoryId
             ? statsData.categoryId || existingStats?.categoryId!
             : (await createBotCategory(guildId, "server stats", overwrites)).id;
+          await positionBotChannel(guildId, statsCategory, 0);
           const channelId = async (current: string | undefined, name: string) => current || (await createBotVoiceChannel(guildId, name, overwrites)).id;
-          statsData.allCountChan = await channelId(statsData.allCountChan || existingStats?.allCountChan, "Total Members: 0");
-          statsData.userCountChan = await channelId(statsData.userCountChan || existingStats?.userCountChan, "Users: 0");
-          statsData.botCountChan = await channelId(statsData.botCountChan || existingStats?.botCountChan, "Bots: 0");
+          statsData.allCountChan = await channelId(statsData.allCountChan || existingStats?.allCountChan, `${names.all}: ${existingStats?.allCount ?? 0}`);
+          statsData.userCountChan = await channelId(statsData.userCountChan || existingStats?.userCountChan, `${names.users}: ${existingStats?.userCount ?? 0}`);
+          statsData.botCountChan = await channelId(statsData.botCountChan || existingStats?.botCountChan, `${names.bots}: ${existingStats?.botCount ?? 0}`);
           await Promise.all([statsData.allCountChan, statsData.userCountChan, statsData.botCountChan].map((id) => id ? setBotChannelParent(id, statsCategory) : Promise.resolve()));
+          await Promise.all([
+            statsData.allCountChan ? updateBotChannelName(statsData.allCountChan, `${names.all}: ${(existingStats?.allCount ?? 0).toLocaleString()}`) : Promise.resolve(),
+            statsData.userCountChan ? updateBotChannelName(statsData.userCountChan, `${names.users}: ${(existingStats?.userCount ?? 0).toLocaleString()}`) : Promise.resolve(),
+            statsData.botCountChan ? updateBotChannelName(statsData.botCountChan, `${names.bots}: ${(existingStats?.botCount ?? 0).toLocaleString()}`) : Promise.resolve(),
+          ]);
           statsData.categoryId = statsCategory;
-          const placement = typeof request.body?.statsPlacement === "string" ? request.body.statsPlacement : "";
-          if (placement) {
-            const [direction, anchorId] = placement.split(":");
-            const channels = await getBotGuildChannels(guildId);
-            const anchor = channels.find(channel => channel.id === anchorId);
-            if (anchor && (direction === "before" || direction === "after")) {
-              const anchorPosition = anchor.position ?? 0;
-              const targetPosition = direction === "before"
-                ? Math.max(0, anchorPosition - 1)
-                : anchorPosition + 1;
-              await positionBotChannel(guildId, statsCategory, targetPosition);
-            }
-          }
           await Promise.all([statsData.allCountChan, statsData.userCountChan, statsData.botCountChan].map((id) => id ? updateBotChannelPermissions(id, overwrites) : Promise.resolve()));
         }
         const welcomeData: Record<string, unknown> = Object.fromEntries(
@@ -378,6 +378,7 @@ export default async function guildRoutes(fastify: FastifyInstance) {
             "botWelcomeMessage", "botWelcomeMultiple",
             "economyCurrencyName", "economyBankName", "economyCurrencyImageUrl", "economyBankImageUrl",
             "statsAllChannel", "statsUsersChannel", "statsBotsChannel", "statsCategoryId",
+            "statsAllName", "statsUsersName", "statsBotsName",
           ].includes(field)),
         );
         if (typeof data.leaveC === "string") {
@@ -464,7 +465,7 @@ export default async function guildRoutes(fastify: FastifyInstance) {
           }
         }
 
-        return { guild: { ...guild, ...data, leaveC: guild.leaveChannelId, leaveEnabled: guild.leaveEnabled, ...(birthdaySettings ? { birthdayAnnounceChan: birthdaySettings.announceChannelId, birthdayLogChannelId: birthdaySettings.logChannelId } : {}), ...(counter ? { countingChannel: counter.channel, countingEnabled: counter.active } : {}), ...(serverStats ? { statsAllChannel: serverStats.allCountChan, statsUsersChannel: serverStats.userCountChan, statsBotsChannel: serverStats.botCountChan, statsCategoryId: serverStats.categoryId } : {}), ...(botWelcome ? { botWelcomeMessage: botWelcome.messagesArray.join("; "), botWelcomeMultiple: !botWelcome.singleMessage } : {}), ...(economySettings ? { economyCurrencyName: economySettings.currencyName, economyBankName: economySettings.bankName, economyCurrencyImageUrl: economySettings.currencyImageUrl, economyBankImageUrl: economySettings.bankImageUrl } : {}), ...(welcomeSettings ? { welcomeC: welcomeSettings.channelId, welcomeAvatarPosition: welcomeSettings.avatarPosition, welcomeBackgroundUrl: welcomeSettings.backgroundUrl, welcomeMode: welcomeSettings.mode, welcomeEmbedTitle: welcomeSettings.embedTitle, welcomeEmbedDescription: welcomeSettings.embedDescription, welcomeEmbedColor: welcomeSettings.embedColor } : {}), ...(levelSettingsUpdated ? { levelEnabled: levelSettingsUpdated.enabled, levelChannel: levelSettingsUpdated.channel } : {}) } };
+        return { guild: { ...guild, ...data, leaveC: guild.leaveChannelId, leaveEnabled: guild.leaveEnabled, ...(birthdaySettings ? { birthdayAnnounceChan: birthdaySettings.announceChannelId, birthdayLogChannelId: birthdaySettings.logChannelId } : {}), ...(counter ? { countingChannel: counter.channel, countingEnabled: counter.active } : {}), ...(serverStats ? { statsAllChannel: serverStats.allCountChan, statsUsersChannel: serverStats.userCountChan, statsBotsChannel: serverStats.botCountChan, statsCategoryId: serverStats.categoryId, statsAllName: serverStats.allCountName, statsUsersName: serverStats.userCountName, statsBotsName: serverStats.botCountName } : {}), ...(botWelcome ? { botWelcomeMessage: botWelcome.messagesArray.join("; "), botWelcomeMultiple: !botWelcome.singleMessage } : {}), ...(economySettings ? { economyCurrencyName: economySettings.currencyName, economyBankName: economySettings.bankName, economyCurrencyImageUrl: economySettings.currencyImageUrl, economyBankImageUrl: economySettings.bankImageUrl } : {}), ...(welcomeSettings ? { welcomeC: welcomeSettings.channelId, welcomeAvatarPosition: welcomeSettings.avatarPosition, welcomeBackgroundUrl: welcomeSettings.backgroundUrl, welcomeMode: welcomeSettings.mode, welcomeEmbedTitle: welcomeSettings.embedTitle, welcomeEmbedDescription: welcomeSettings.embedDescription, welcomeEmbedColor: welcomeSettings.embedColor } : {}), ...(levelSettingsUpdated ? { levelEnabled: levelSettingsUpdated.enabled, levelChannel: levelSettingsUpdated.channel } : {}) } };
       } catch (err) {
         fastify.log.error(err);
         return reply.code(502).send({ error: "Failed to save guild settings" });

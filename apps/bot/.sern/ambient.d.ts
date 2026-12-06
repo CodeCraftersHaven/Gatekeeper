@@ -22,7 +22,6 @@ declare namespace NodeJS {
         VSCODE_IPC_HOOK_CLI:string
         npm_package_json:string
         PYENV_SHELL:string
-        npm_package_engines_node:string
         VSCODE_GIT_ASKPASS_MAIN:string
         VSCODE_GIT_ASKPASS_NODE:string
         npm_config_userconfig:string

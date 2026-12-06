@@ -1,15 +1,17 @@
-import type { PrismaClient } from '#utils';
+import { channelUpdater, type PrismaClient } from '#utils';
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import {
     ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle,
     ComponentType,
+    EmbedBuilder,
     GuildMember,
     LabelBuilder,
     MessageFlags,
     ModalBuilder,
     PermissionFlagsBits,
+    TextChannel,
     TextInputBuilder,
     TextInputStyle,
     type ButtonInteraction,
@@ -106,6 +108,36 @@ async function grantVerification(member: GuildMember, prisma: PrismaClient) {
         const pendingRole = await member.guild.roles.fetch(settings.nonVerifiedRoleId).catch(() => null);
         if (pendingRole) await member.roles.remove(pendingRole);
     }
+    const Verification = await prisma.member.findFirst({
+        where: { memberId: member.id }
+    });
+    if (Verification) {
+        const channel = (await member.guild?.channels.fetch(settings.modC)) as TextChannel;
+        const msg = await channel.messages.fetch(Verification.messageId);
+        await msg
+            .edit({
+                components: [],
+                embeds: [
+                    EmbedBuilder.from(msg.embeds[0])
+                        .setFields([
+                            {
+                                name: 'Verification: ',
+                                value: `✅ - ${member} successfully verified!`
+                            }
+                        ])
+                        .setFooter(null)
+                ]
+            })
+            .then(async () => {
+                await prisma.member.delete({ where: { id: Verification.id } });
+            })
+            .finally(async () => {
+                const serverStats = await prisma.serverStats.findUnique({ where: { gID: member.guild.id } });
+                if (serverStats)
+                    await channelUpdater(member.guild);
+            });
+    }
+
 }
 
 export async function handleVerificationInteraction(interaction: VerificationInteraction, prisma: PrismaClient) {

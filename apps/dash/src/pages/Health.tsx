@@ -56,7 +56,7 @@ export function Health() {
             label: "Browser uplink",
             status: error ? "down" : "up",
             latencyMs: dashboardLatency,
-            description: "Your connection to Orchard's control surface.",
+            description: "Your connection to Gatekeeper's control surface.",
             accent: "from-amber-300/20 to-transparent",
         },
         {
@@ -72,7 +72,7 @@ export function Health() {
             label: "Discord uplink",
             status: health?.checks.bot.status ?? "down",
             latencyMs: health?.checks.bot.latencyMs ?? null,
-            description: "Orchard's live connection to Discord.",
+            description: "Gatekeeper's live connection to Discord.",
             accent: "from-discord-green/25 to-transparent",
         },
         {
@@ -93,7 +93,7 @@ export function Health() {
             <main className="mx-auto max-w-6xl px-6 py-12">
                 <div className="flex flex-col justify-between gap-6 border-b border-white/10 pb-10 sm:flex-row sm:items-end">
                     <div>
-                        <p className="text-xs font-semibold uppercase tracking-[0.28em] text-amber-300">Orchard observatory</p>
+                        <p className="text-xs font-semibold uppercase tracking-[0.28em] text-amber-300">Gatekeeper observatory</p>
                         <h1 className="mt-4 text-4xl font-black tracking-tight text-white sm:text-5xl">System health</h1>
                         <p className="mt-3 max-w-xl text-slate-400">A live view of the links that keep your communities running.</p>
                     </div>
@@ -147,7 +147,7 @@ export function Health() {
                             <p className="mt-1 text-sm text-slate-400">{health?.timestamp ? `Last server check ${new Date(health.timestamp).toLocaleTimeString()}` : "Waiting for the first server check"}</p>
                         </div>
                     </div>
-                    <Link to="/" className="text-sm font-medium text-amber-300 transition hover:text-amber-200">Return to Orchard →</Link>
+                    <Link to="/" className="text-sm font-medium text-amber-300 transition hover:text-amber-200">Return to Gatekeeper →</Link>
                 </section>
             </main>
         </div>

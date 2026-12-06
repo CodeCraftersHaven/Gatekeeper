@@ -213,37 +213,18 @@ export async function channelUpdater(guild: Guild): Promise<any> {
   const users = guild?.channels.cache.get(db.userCountChan!) as BaseGuildVoiceChannel;
   const bots = guild?.channels.cache.get(db.botCountChan!) as BaseGuildVoiceChannel;
 
-  const amounts = {
-    allCount: Number(total.name.split(': ')[1]),
-    userCount: Number(users.name.split(': ')[1]),
-    botCount: Number(bots.name.split(': ')[1])
-  };
-
   try {
-    for (const key in counts) {
-      const countsValue = counts[key as keyof typeof counts];
-      const amountsValue = Number(amounts[key as keyof typeof amounts]);
-
-      if (countsValue !== amountsValue) {
-        await prisma.serverStats
-          .update({
-            where: { id: db.id },
-            data: { [key]: countsValue }
-          })
-          .then(async () => {
-            switch (key) {
-              case 'allCount':
-                await total.setName(`Total Members: ${countsValue.toLocaleString()}`);
-                break;
-              case 'userCount':
-                await users.setName(`Users: ${countsValue.toLocaleString()}`);
-                break;
-              case 'botCount':
-                await bots.setName(`Bots: ${countsValue.toLocaleString()}`);
-                break;
-            }
-          });
-      }
+    const channels = [
+      { key: 'allCount', channel: total, prefix: db.allCountName || 'Total Members' },
+      { key: 'userCount', channel: users, prefix: db.userCountName || 'Users' },
+      { key: 'botCount', channel: bots, prefix: db.botCountName || 'Bots' },
+    ] as const;
+    for (const entry of channels) {
+      const count = counts[entry.key];
+      const channelName = `${entry.prefix}: ${count.toLocaleString()}`;
+      if (count === db[entry.key] && entry.channel.name === channelName) continue;
+      await prisma.serverStats.update({ where: { id: db.id }, data: { [entry.key]: count } });
+      await entry.channel.setName(channelName);
     }
   } catch (err) {
     return logger.error(err);

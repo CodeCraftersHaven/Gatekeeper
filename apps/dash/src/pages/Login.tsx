@@ -24,7 +24,7 @@ export function Login() {
         <div className="mx-auto mb-6 grid h-14 w-14 place-items-center rounded-2xl bg-discord-blurple text-2xl">
           🌳
         </div>
-        <h1 className="text-xl font-semibold text-white">Orchard Dashboard</h1>
+        <h1 className="text-xl font-semibold text-white">Gatekeeper Dashboard</h1>
         <p className="mt-2 text-sm text-slate-400">
           Sign in with Discord to manage your servers.
         </p>

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import type { EconomyItemDefinition, GuildChannel, GuildRole, GuildSettings, ReactionRolePanel, StickyMessage, StickyMode, WelcomeMode } from "@gatekeeper/types";
 import { Link, useParams } from "react-router-dom";
 import { Navbar } from "../components/Navbar";
@@ -27,7 +27,7 @@ import {
     deleteStickyMessage,
 } from "../lib/api";
 
-const defaultWelcomeBackgroundUrl = "https://i.imgur.com/RCiKhGl.png";
+const defaultWelcomeBackgroundUrl = "https://i.imgur.com/Elc3vro.png";
 const stickyEmbedTitle = "Sticky Message";
 
 const channelFields: Array<{ key: keyof GuildSettings; label: string; description: string }> = [
@@ -36,7 +36,7 @@ const channelFields: Array<{ key: keyof GuildSettings; label: string; descriptio
     { key: "introC", label: "Introductions", description: "Channel referenced by welcome messages." },
     { key: "rolesChannelId", label: "Roles", description: "Channel for role selection and role updates." },
     { key: "announcementsChannelId", label: "Announcements", description: "Primary community announcements channel." },
-    { key: "birthdayAnnounceChan", label: "Birthday announcements", description: "Where Orchard announces birthdays." },
+    { key: "birthdayAnnounceChan", label: "Birthday announcements", description: "Where Gatekeeper announces birthdays." },
     { key: "birthdayLogChannelId", label: "Birthday logs", description: "Where birthday lists and checks are posted." },
     { key: "taskLogsChannelId", label: "Task logs", description: "Where scheduled task activity is recorded." },
     { key: "gamingChannelId", label: "Gaming", description: "Channel used for gaming features." },
@@ -53,12 +53,12 @@ const systemGroups = {
     },
     birthdays: {
         label: "Birthdays",
-        description: "Choose where Orchard celebrates subscribed birthdays.",
+        description: "Choose where Gatekeeper celebrates subscribed birthdays.",
         fields: ["birthdayAnnounceChan", "birthdayLogChannelId"] as Array<keyof GuildSettings>,
     },
     community: {
         label: "Community channels",
-        description: "Connect Orchard to the channels used by community features.",
+        description: "Connect Gatekeeper to the channels used by community features.",
         fields: ["introC", "announcementsChannelId", "taskLogsChannelId", "gamingChannelId", "modC", "leaveC"] as Array<keyof GuildSettings>,
     },
     counting: {
@@ -78,7 +78,7 @@ const systemGroups = {
     },
     economy: {
         label: "Economy",
-        description: "Customize the currency and bank shown by Orchard.",
+        description: "Customize the currency and bank shown by Gatekeeper.",
         fields: [] as Array<keyof GuildSettings>,
     },
     stickies: {
@@ -130,41 +130,6 @@ function channelOptions(channels: GuildChannel[], allowedTypes: number[] = [0, 5
             ))}
         </>
     );
-}
-
-function placementGaps(channels: GuildChannel[], excludedCategoryId: string, selected: string, onSelect: (placement: string) => void) {
-    const topLevel = channels.filter((channel) => channel.parent_id === null && channel.id !== excludedCategoryId);
-    const ordered = [
-        ...topLevel.filter((channel) => channel.type !== 4),
-        ...topLevel.filter((channel) => channel.type === 4),
-    ].sort((left, right) => {
-        const leftGroup = left.type === 4 ? 1 : 0;
-        const rightGroup = right.type === 4 ? 1 : 0;
-        return leftGroup - rightGroup || (left.position ?? 0) - (right.position ?? 0);
-    });
-    return ordered.flatMap((channel, index) => {
-        const next = ordered[index + 1];
-        const items: ReactNode[] = [
-            <div key={`channel-${channel.id}`} className="flex items-center gap-2 py-1 text-sm text-slate-300">
-                <span className="text-slate-500">{channel.type === 4 ? "▾" : "#"}</span>
-                <span>{channel.type === 4 ? channel.name : channel.name}</span>
-            </div>,
-        ];
-        if (next) {
-            const placement = `before:${next.id}`;
-            items.push(
-                <button
-                    key={`gap-${next.id}`}
-                    type="button"
-                    title={`Place server stats before ${next.type === 4 ? next.name : `#${next.name}`}`}
-                    aria-label={`Place server stats before ${next.type === 4 ? next.name : next.name}`}
-                    onClick={() => onSelect(placement)}
-                    className={`my-1 h-3 w-full border-0 border-t-2 transition ${selected === placement ? "border-discord-green" : "border-white/10 hover:border-discord-green/70"}`}
-                />,
-            );
-        }
-        return items;
-    });
 }
 
 function embedFieldsText(value: string) {
@@ -245,7 +210,6 @@ export function GuildManagement() {
     const [statsUsersName, setStatsUsersName] = useState("Users");
     const [statsBotsName, setStatsBotsName] = useState("Bots");
     const [statsCreateMissing, setStatsCreateMissing] = useState(false);
-    const [statsPlacement, setStatsPlacement] = useState("");
     const [setupNotes, setSetupNotes] = useState<Record<string, string>>({});
     const [stickySettings, setStickySettings] = useState({ enabled: false, logsChannelId: "" });
     const [stickyMessages, setStickyMessages] = useState<StickyMessage[]>([]);
@@ -264,6 +228,9 @@ export function GuildManagement() {
                 setVerificationChannelId(response.guild.verificationChannelId ?? "");
                 setVerificationVerifiedRole(response.guild.verifiedRole ?? "");
                 setVerificationNonVerifiedRole(response.guild.nonVerifiedRoleId ?? "");
+                setStatsAllName(response.guild.statsAllName ?? "Total Members");
+                setStatsUsersName(response.guild.statsUsersName ?? "Users");
+                setStatsBotsName(response.guild.statsBotsName ?? "Bots");
                 setEconomyCurrencyName(response.guild.economyCurrencyName ?? "Coins");
                 setEconomyBankName(response.guild.economyBankName ?? "Bank");
                 setEconomyCurrencyImageUrl(response.guild.economyCurrencyImageUrl ?? "");
@@ -368,7 +335,6 @@ export function GuildManagement() {
                 statsAllName,
                 statsUsersName,
                 statsBotsName,
-                statsPlacement,
             });
             setNotice("Guild settings saved.");
         } catch (err) {
@@ -515,7 +481,7 @@ export function GuildManagement() {
                             <div>
                                 {!activeSystem && <span className="text-xs font-semibold uppercase tracking-[0.25em] text-discord-green">Guild control</span>}
                                 <h1 className="mt-3 text-3xl font-semibold text-white">{activeSystem ? systemGroups[activeSystem].label : guildName}</h1>
-                                <p className="mt-2 text-slate-400">{activeSystem ? systemGroups[activeSystem].description : "Configure Orchard systems and the channels they use."}</p>
+                                <p className="mt-2 text-slate-400">{activeSystem ? systemGroups[activeSystem].description : "Configure Gatekeeper systems and the channels they use."}</p>
                             </div>
                             <div className="flex flex-wrap justify-end gap-3">
                                 {activeSystem && <button type="button" onClick={() => void disableSystem()} disabled={saving} className="rounded-lg border border-red-400/40 px-5 py-2.5 text-sm font-semibold text-red-300 transition hover:border-red-300 hover:text-red-200 disabled:cursor-wait disabled:opacity-60">Disable system</button>}
@@ -681,7 +647,7 @@ export function GuildManagement() {
                             <label className="flex items-center justify-between gap-4">
                                 <span>
                                     <span className="block font-semibold text-white">Birthday announcements</span>
-                                    <span className="mt-1 block text-sm text-slate-400">Allow Orchard to announce subscribed users&apos; birthdays here.</span>
+                                    <span className="mt-1 block text-sm text-slate-400">Allow Gatekeeper to announce subscribed users&apos; birthdays here.</span>
                                 </span>
                                 <input
                                     type="checkbox"
@@ -709,13 +675,6 @@ export function GuildManagement() {
 
                         {activeSystem === "serverStats" && <section className="mt-5 space-y-5">
                             <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-                                <h2 className="font-semibold text-white">Category placement</h2>
-                                <p className="mt-1 text-sm text-slate-400">Choose the exact gap where the server stats category should be placed.</p>
-                                <div className="mt-4 rounded-lg border border-white/10 bg-[#121722] p-3">
-                                    {placementGaps(channels, String(settings.statsCategoryId ?? ""), statsPlacement, setStatsPlacement)}
-                                </div>
-                            </div>
-                            <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
                                 <h2 className="font-semibold text-white">Server stats voice channels</h2>
                                 <p className="mt-1 text-sm text-slate-400">Choose existing voice channels or create missing ones. Members can see them but cannot connect; non-verified members cannot see them.</p>
                                 <div className="mt-4 grid gap-4 md:grid-cols-3">
@@ -728,7 +687,7 @@ export function GuildManagement() {
                             </div>
                             <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
                                 <h2 className="font-semibold text-white">Create missing channels</h2>
-                                <p className="mt-1 text-sm text-slate-400">The bot will create voice channels with these names and apply the verified/non-verified visibility rules.</p>
+                                <p className="mt-1 text-sm text-slate-400">Set the channel name prefixes; the live count is appended automatically. The category stays at the top of the channel list.</p>
                                 <div className="mt-4 grid gap-3 md:grid-cols-3">
                                     <input value={statsAllName} onChange={(event) => setStatsAllName(event.target.value)} placeholder="Total Members" className="rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white" />
                                     <input value={statsUsersName} onChange={(event) => setStatsUsersName(event.target.value)} placeholder="Users" className="rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white" />
@@ -848,7 +807,7 @@ export function GuildManagement() {
 
                         {activeSystem === "welcome" && (settings.welcomeMode ?? "image") === "image" && <section className="mt-5 rounded-2xl border border-white/10 bg-white/5 p-5">
                             <label htmlFor="welcome-background" className="block font-semibold text-white">Welcome background image</label>
-                            <span className="mt-1 block text-sm text-slate-400">Use a publicly accessible HTTPS image URL. Leave blank to use Orchard&apos;s default.</span>
+                            <span className="mt-1 block text-sm text-slate-400">Use a publicly accessible HTTPS image URL. Leave blank to use Gatekeeper&apos;s default.</span>
                             <input
                                 id="welcome-background"
                                 type="url"
@@ -868,10 +827,10 @@ export function GuildManagement() {
                                 </div>
                                 <div className="p-4 sm:p-5">
                                     <div className="flex gap-3">
-                                        <img src="https://i.imgur.com/vE1jlXv.png" alt="Pomona bot avatar" className="mt-0.5 h-10 w-10 shrink-0 rounded-full bg-[#5865f2] object-cover" />
+                                        <img src="/favicon.ico" alt="Gatekeeper bot avatar" className="mt-0.5 h-10 w-10 shrink-0 rounded-full bg-[#5865f2] object-cover" />
                                         <div className="min-w-0 flex-1">
                                             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                                                <span className="font-semibold text-white">Pomona</span>
+                                                <span className="font-semibold text-white">Gatekeeper</span>
                                                 <span className="rounded bg-[#5865f2] px-1 py-0.5 text-[0.65rem] font-semibold uppercase text-white">BOT</span>
                                                 <span className="text-xs text-[#949ba4]">Today at 12:00 PM</span>
                                             </div>
@@ -896,7 +855,7 @@ export function GuildManagement() {
                                     </button>
                                 </div>
                             </div>
-                            <span className="mt-2 block text-xs text-slate-500">This Discord-style preview includes the greeting, image, and wave button Pomona sends.</span>
+                            <span className="mt-2 block text-xs text-slate-500">This Discord-style preview includes the greeting, image, and wave button Gatekeeper sends.</span>
                         </section>}
 
                         {activeSystem === "welcome" && settings.welcomeMode !== "embed" && <section className="mt-5 rounded-2xl border border-white/10 bg-white/5 p-5">

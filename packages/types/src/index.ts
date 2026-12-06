@@ -190,7 +190,6 @@ export interface GuildSettings {
     statsAllName?: string;
     statsUsersName?: string;
     statsBotsName?: string;
-    statsPlacement?: string;
     verificationChannelId: string;
     verificationPanelMessageId: string;
     verificationMode: VerificationMode;

@@ -37,7 +37,7 @@ export default eventModule({
         if (reaction.partial) await reaction.fetch();
 
         if (reaction.emoji.name === '🎉') {
-            await message.react(`<:flame_party:${env.NODE_ENV === 'production' ? '1549489257545212066' : '1549489642318069812'}>`);
+            await message.react(`<:flame_party:${env.NODE_ENV === 'production' ? '1579117656441622698' : '1579117729141751828'}>`);
         }
         const counts = {
             users: message.guild.members.cache.filter(m => !m.user.bot).size!,
@@ -73,17 +73,6 @@ export default eventModule({
                         ?.roles.remove(Guild.nonVerifiedRoleId)
                         .catch(err => console.log(err));
                 }
-                await message.channel
-                    .send(
-                        `${mmm}, You may now introduce yourself in <#${Guild.introC}> and get your roles in <#${Guild.rolesChannelId}>.`
-                    )
-                    .then(async m => {
-                        setTimeout(() => {
-                            m.delete().catch(err => {
-                                console.log("Regular Error. Couldn't Delete the message.\n" + err);
-                            });
-                        }, 10 * 1000);
-                    });
                 const welcomeChannel: TextChannel = welcomeSettings?.channelId ? await mmm.guild.channels.fetch(welcomeSettings.channelId).catch(() => null) as TextChannel : mmm.guild.systemChannel as TextChannel;
                 await welcomeCreate(mmm, mmm.guild.name, counts.users, welcomeChannel, {
                     intro: Guild.introC,
@@ -113,7 +102,8 @@ export default eventModule({
                             await prisma.member.delete({ where: { id: Verification.id } });
                         })
                         .finally(async () => {
-                            await channelUpdater(mmm.guild);
+                            if (serverStats)
+                                await channelUpdater(mmm.guild);
                         });
                 });
             }

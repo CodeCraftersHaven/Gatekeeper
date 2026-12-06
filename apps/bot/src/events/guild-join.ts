@@ -26,22 +26,12 @@ export default eventModule({
         });
 
         if (!guildData) {
-            const members = await guild.members.fetch();
-            const counts = {
-                a: members.size,
-                b: members.filter(m => m.user.bot).size,
-                u: members.filter(m => !m.user.bot).size
-            };
             guildData = await p.guild.create({
                 data: {
                     gID: guild.id,
                     gName: guild.name,
-                    botCount: counts.b,
-                    allCount: counts.a,
-                    userCount: counts.u,
-                    welcomeC: guild.systemChannelId ?? ''
                 }
             });
-        }
+        } return guildData;
     }
 });

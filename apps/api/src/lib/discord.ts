@@ -130,6 +130,14 @@ export function setBotChannelParent(channelId: string, parentId: string) {
   });
 }
 
+export function updateBotChannelName(channelId: string, name: string) {
+  return discordFetch<DiscordChannel>(`/channels/${channelId}`, env.DISCORD_TOKEN, "Bot", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
+
 export function positionBotChannel(guildId: string, channelId: string, position: number) {
   return discordFetch<unknown>(`/guilds/${guildId}/channels`, env.DISCORD_TOKEN, "Bot", {
     method: "PATCH",

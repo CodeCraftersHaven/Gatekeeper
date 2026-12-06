@@ -191,6 +191,9 @@ model ServerStats {
     userCountChan String @default("")
     botCountChan  String @default("")
     allCountChan  String @default("")
+    allCountName  String @default("Total Members")
+    userCountName String @default("Users")
+    botCountName  String @default("Bots")
     categoryId    String @default("")
 }
 
