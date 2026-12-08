@@ -128,16 +128,10 @@ async function grantVerification(member: GuildMember, prisma: PrismaClient) {
                         .setFooter(null)
                 ]
             })
-            .then(async () => {
-                await prisma.member.delete({ where: { id: Verification.id } });
-            })
-            .finally(async () => {
-                const serverStats = await prisma.serverStats.findUnique({ where: { gID: member.guild.id } });
-                if (serverStats)
-                    await channelUpdater(member.guild);
-            });
+        await prisma.member.delete({ where: { id: Verification.id } });
+        const serverStats = await prisma.serverStats.findUnique({ where: { gID: member.guild.id } });
+        if (serverStats) await channelUpdater(member.guild);
     }
-
 }
 
 export async function handleVerificationInteraction(interaction: VerificationInteraction, prisma: PrismaClient) {

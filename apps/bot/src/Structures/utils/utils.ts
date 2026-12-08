@@ -190,7 +190,7 @@ export async function channelUpdater(guild: Guild): Promise<any> {
   if (!client) return logger.error('No client provided!');
   if (!client.guilds.cache.has(guild.id)) return logger.error('Guild not found in my cache!');
 
-  const channelIds = [db.allCountChan, db.botCountChan, db.userCountChan];
+  const channelIds = [db.allCountChan, db.botCountChan, db.userCountChan, ...(db.unverifiedCountChan ? [db.unverifiedCountChan] : [])];
   for (const chanId of channelIds) {
     if (chanId) {
       const result = await guild.channels.fetch(chanId);
@@ -203,21 +203,34 @@ export async function channelUpdater(guild: Guild): Promise<any> {
       return logger.error(`${chanId} does not exist in database. Please check channel id's in database and try again!`);
   }
 
+  const guildSettings = await prisma.guild.findUnique({ where: { gID: guild.id }, select: { nonVerifiedRoleId: true } });
+  const unverifiedRoleId = guildSettings?.nonVerifiedRoleId ?? '';
+  const unverifiedMembers = guild.members.cache.filter(member => {
+    if (member.user.bot || !unverifiedRoleId || !member.roles.cache.has(unverifiedRoleId)) return false;
+    return member.roles.cache.filter(role => role.id !== guild.id).size === 1;
+  }).size;
+  const humanCount = guild.members.cache.filter(member => !member.user.bot).size;
   const counts = {
-    allCount: Number(guild.memberCount),
-    userCount: Number(guild.members.cache.filter(m => !m.user.bot).size),
-    botCount: Number(guild.members.cache.filter(m => m.user.bot).size)
+    allCount: Math.max(0, Number(guild.memberCount) - unverifiedMembers),
+    userCount: Math.max(0, humanCount - unverifiedMembers),
+    botCount: Number(guild.members.cache.filter(member => member.user.bot).size),
+    unverifiedCount: unverifiedMembers,
   };
 
   const total = guild?.channels.cache.get(db.allCountChan!) as BaseGuildVoiceChannel;
   const users = guild?.channels.cache.get(db.userCountChan!) as BaseGuildVoiceChannel;
   const bots = guild?.channels.cache.get(db.botCountChan!) as BaseGuildVoiceChannel;
+  const unverified = db.unverifiedCountChan ? guild.channels.cache.get(db.unverifiedCountChan) as BaseGuildVoiceChannel : undefined;
 
   try {
+    if (db.unverifiedCount !== counts.unverifiedCount) {
+      await prisma.serverStats.update({ where: { id: db.id }, data: { unverifiedCount: counts.unverifiedCount } });
+    }
     const channels = [
       { key: 'allCount', channel: total, prefix: db.allCountName || 'Total Members' },
       { key: 'userCount', channel: users, prefix: db.userCountName || 'Users' },
       { key: 'botCount', channel: bots, prefix: db.botCountName || 'Bots' },
+      ...(unverified ? [{ key: 'unverifiedCount' as const, channel: unverified, prefix: db.unverifiedCountName || 'Unverified Users' }] : []),
     ] as const;
     for (const entry of channels) {
       const count = counts[entry.key];

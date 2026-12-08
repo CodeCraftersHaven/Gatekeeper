@@ -209,6 +209,7 @@ export function GuildManagement() {
     const [statsAllName, setStatsAllName] = useState("Total Members");
     const [statsUsersName, setStatsUsersName] = useState("Users");
     const [statsBotsName, setStatsBotsName] = useState("Bots");
+    const [statsUnverifiedName, setStatsUnverifiedName] = useState("");
     const [statsCreateMissing, setStatsCreateMissing] = useState(false);
     const [setupNotes, setSetupNotes] = useState<Record<string, string>>({});
     const [stickySettings, setStickySettings] = useState({ enabled: false, logsChannelId: "" });
@@ -231,6 +232,7 @@ export function GuildManagement() {
                 setStatsAllName(response.guild.statsAllName ?? "Total Members");
                 setStatsUsersName(response.guild.statsUsersName ?? "Users");
                 setStatsBotsName(response.guild.statsBotsName ?? "Bots");
+                setStatsUnverifiedName(response.guild.statsUnverifiedChannel ? response.guild.statsUnverifiedName ?? "Unverified Users" : "");
                 setEconomyCurrencyName(response.guild.economyCurrencyName ?? "Coins");
                 setEconomyBankName(response.guild.economyBankName ?? "Bank");
                 setEconomyCurrencyImageUrl(response.guild.economyCurrencyImageUrl ?? "");
@@ -335,6 +337,7 @@ export function GuildManagement() {
                 statsAllName,
                 statsUsersName,
                 statsBotsName,
+                statsUnverifiedName,
             });
             setNotice("Guild settings saved.");
         } catch (err) {
@@ -676,7 +679,7 @@ export function GuildManagement() {
                         {activeSystem === "serverStats" && <section className="mt-5 space-y-5">
                             <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
                                 <h2 className="font-semibold text-white">Server stats voice channels</h2>
-                                <p className="mt-1 text-sm text-slate-400">Choose existing voice channels or create missing ones. Members can see them but cannot connect; non-verified members cannot see them.</p>
+                                <p className="mt-1 text-sm text-slate-400">Unverified users have only the configured non-verified role. They are counted separately and excluded from total members and users.</p>
                                 <div className="mt-4 grid gap-4 md:grid-cols-3">
                                     {([["statsAllChannel", "Total Members"], ["statsUsersChannel", "Users"], ["statsBotsChannel", "Bots"]] as Array<[keyof GuildSettings, string]>).map(([key, label]) => <label key={key} className="block text-sm text-slate-300">{label}
                                         <select value={String(settings[key] ?? "")} onChange={(event) => updateSetting(key, event.target.value)} className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white">
@@ -684,14 +687,21 @@ export function GuildManagement() {
                                         </select>
                                     </label>)}
                                 </div>
+                                <label className="mt-4 block text-sm text-slate-300">Unverified users channel (optional)
+                                    <select value={String(settings.statsUnverifiedChannel ?? "")} onChange={(event) => { updateSetting("statsUnverifiedChannel", event.target.value); if (!event.target.value) setStatsUnverifiedName(""); }} className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white">
+                                        {channelOptions(channels, [2])}
+                                    </select>
+                                    <span className="mt-1 block text-xs text-slate-500">Current count: {settings.statsUnverifiedCount ?? 0}. Choose an existing channel, or leave unconfigured.</span>
+                                </label>
                             </div>
                             <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
                                 <h2 className="font-semibold text-white">Create missing channels</h2>
                                 <p className="mt-1 text-sm text-slate-400">Set the channel name prefixes; the live count is appended automatically. The category stays at the top of the channel list.</p>
-                                <div className="mt-4 grid gap-3 md:grid-cols-3">
+                                <div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
                                     <input value={statsAllName} onChange={(event) => setStatsAllName(event.target.value)} placeholder="Total Members" className="rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white" />
                                     <input value={statsUsersName} onChange={(event) => setStatsUsersName(event.target.value)} placeholder="Users" className="rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white" />
                                     <input value={statsBotsName} onChange={(event) => setStatsBotsName(event.target.value)} placeholder="Bots" className="rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white" />
+                                    <input value={statsUnverifiedName} onChange={(event) => setStatsUnverifiedName(event.target.value)} placeholder="Unverified Users (optional)" aria-label="Unverified users channel name (optional)" className="rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white" />
                                 </div>
                                 <label className="mt-4 flex items-center gap-3 text-sm text-slate-300"><input type="checkbox" checked={statsCreateMissing} onChange={(event) => setStatsCreateMissing(event.target.checked)} className="h-5 w-5 accent-discord-green" />Create any missing channels when saving</label>
                                 <p className="mt-3 text-xs text-slate-500">Configure the verified and non-verified roles in your guild settings before creating channels.</p>

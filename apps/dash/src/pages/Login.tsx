@@ -22,7 +22,7 @@ export function Login() {
       <main className="flex flex-1 items-center justify-center">
         <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-white/5 p-8 text-center shadow-2xl backdrop-blur">
         <div className="mx-auto mb-6 grid h-14 w-14 place-items-center rounded-2xl bg-discord-blurple text-2xl">
-          🌳
+          <img src="/favicon.ico" alt="" className="h-8 w-8 object-contain" />
         </div>
         <h1 className="text-xl font-semibold text-white">Gatekeeper Dashboard</h1>
         <p className="mt-2 text-sm text-slate-400">

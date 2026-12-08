@@ -1,5 +1,6 @@
 import { eventModule, EventType, Service } from "@sern/handler";
 import { Events } from "discord.js";
+import { channelUpdater } from "#utils";
 
 export default eventModule({
   name: Events.ClientReady,
@@ -11,7 +12,12 @@ export default eventModule({
       for (const guild of client.guilds.cache.values()) {
         try {
           await guild.members.fetch();
-          const userCount = guild.members.cache.filter((member) => !member.user.bot).size;
+          const settings = await prisma.guild.findUnique({ where: { gID: guild.id }, select: { nonVerifiedRoleId: true } });
+          const unverifiedRoleId = settings?.nonVerifiedRoleId ?? "";
+          const unverifiedCount = guild.members.cache.filter((member) => !member.user.bot && Boolean(unverifiedRoleId) && member.roles.cache.has(unverifiedRoleId) && member.roles.cache.filter((role) => role.id !== guild.id).size === 1).size;
+          const userCount = Math.max(0, guild.members.cache.filter((member) => !member.user.bot).size - unverifiedCount);
+          const botCount = guild.members.cache.filter((member) => member.user.bot).size;
+          const allCount = Math.max(0, guild.memberCount - unverifiedCount);
 
           await prisma.guild.upsert({
             where: { gID: guild.id },
@@ -20,9 +26,11 @@ export default eventModule({
           });
           await prisma.serverStats.upsert({
             where: { gID: guild.id },
-            update: { userCount },
-            create: { gID: guild.id, userCount },
+            update: { userCount, botCount, allCount, unverifiedCount },
+            create: { gID: guild.id, userCount, botCount, allCount, unverifiedCount },
           });
+          const stats = await prisma.serverStats.findUnique({ where: { gID: guild.id } });
+          if (stats?.allCountChan && stats.userCountChan && stats.botCountChan) await channelUpdater(guild);
         } catch (error) {
           console.error(`Failed to sync member count for ${guild.name} (${guild.id})`, error);
         }

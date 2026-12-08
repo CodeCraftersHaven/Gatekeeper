@@ -183,18 +183,21 @@ model Guild {
 }
 
 model ServerStats {
-    id            Int    @id @default(dbgenerated("(floor(random() * (2147483647 - 1 + 1)) + 1)::int"))
-    gID           String @unique
-    userCount     Int    @default(0)
-    botCount      Int    @default(0)
-    allCount      Int    @default(0)
-    userCountChan String @default("")
-    botCountChan  String @default("")
-    allCountChan  String @default("")
-    allCountName  String @default("Total Members")
-    userCountName String @default("Users")
-    botCountName  String @default("Bots")
-    categoryId    String @default("")
+    id                  Int    @id @default(dbgenerated("(floor(random() * (2147483647 - 1 + 1)) + 1)::int"))
+    gID                 String @unique
+    userCount           Int    @default(0)
+    botCount            Int    @default(0)
+    allCount            Int    @default(0)
+    unverifiedCount     Int    @default(0)
+    userCountChan       String @default("")
+    botCountChan        String @default("")
+    allCountChan        String @default("")
+    unverifiedCountChan String @default("")
+    allCountName        String @default("Total Members")
+    userCountName       String @default("Users")
+    botCountName        String @default("Bots")
+    unverifiedCountName String @default("Unverified Users")
+    categoryId          String @default("")
 }
 
 // Birthday System

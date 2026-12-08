@@ -4,7 +4,7 @@ import { Service } from '@sern/handler';
 import { lobsterFontFamily, registerCanvasFonts, welcomeEmojis } from '#utils';
 
 export type AvatarPosition = 'left' | 'middle' | 'right';
-export const defaultWelcomeBackgroundUrl = 'https://i.imgur.com/Elc3vro.png';
+export const defaultWelcomeBackgroundUrl = 'https://i.imgur.com/1hYEgZz.png';
 
 const loadWelcomeBackground = async (url: string) => {
   try {
@@ -130,7 +130,6 @@ export async function welcomeCreate(
       `Welcome {member}! We were waiting for you (͡ ° ͜ʖ ͡ °)`,
       `{member} never gonna let you down, {member} never gonna give you up.`,
       `Hi {member}! Welcome to our community! Please make yourself at home!`,
-      `Welcome, {member}! Hopefully you aren't a moose because they're one of the main prey for orca whales 🫎`
     ])
       .replaceAll('{guild}', guildName)
       .replaceAll('{member}', member.toString());

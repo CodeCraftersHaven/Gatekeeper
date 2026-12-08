@@ -186,10 +186,13 @@ export interface GuildSettings {
     statsUsersChannel: string;
     statsBotsChannel: string;
     statsCategoryId: string;
+    statsUnverifiedChannel: string;
+    statsUnverifiedCount?: number;
     statsCreateMissing?: boolean;
     statsAllName?: string;
     statsUsersName?: string;
     statsBotsName?: string;
+    statsUnverifiedName?: string;
     verificationChannelId: string;
     verificationPanelMessageId: string;
     verificationMode: VerificationMode;

@@ -240,7 +240,7 @@ function stickyContentModal(draft: StickySetupDraft) {
     );
 }
 
-function serverStatsModal(stats?: { allCountName: string; userCountName: string; botCountName: string }) {
+function serverStatsModal(stats?: { allCountName: string; userCountName: string; botCountName: string; unverifiedCountName: string; unverifiedCountChan: string }) {
     const field = (id: string, label: string, placeholder: string, value: string) => new LabelBuilder()
         .setLabel(label)
         .setDescription('The current count is appended automatically.')
@@ -249,6 +249,7 @@ function serverStatsModal(stats?: { allCountName: string; userCountName: string;
         field('all-name', 'Total members', 'Total Members', stats?.allCountName ?? 'Total Members'),
         field('users-name', 'Users', 'Users', stats?.userCountName ?? 'Users'),
         field('bots-name', 'Bots', 'Bots', stats?.botCountName ?? 'Bots'),
+        field('unverified-name', 'Unverified users (optional)', 'Leave blank to disable', stats?.unverifiedCountChan ? stats.unverifiedCountName : ''),
     );
 }
 
@@ -271,7 +272,7 @@ function welcomeContentModal(settings: { embedTitle?: string; embedDescription?:
     );
 }
 
-async function configureStatsChannel(interaction: ChannelSelectMenuInteraction, prisma: PrismaClient, field: 'allCountChan' | 'userCountChan' | 'botCountChan') {
+async function configureStatsChannel(interaction: ChannelSelectMenuInteraction, prisma: PrismaClient, field: 'allCountChan' | 'userCountChan' | 'botCountChan' | 'unverifiedCountChan') {
     const current = await prisma.serverStats.findUnique({ where: { gID: interaction.guildId! } });
     const guildSettings = await prisma.guild.findUnique({ where: { gID: interaction.guildId! } });
     const channel = interaction.guild?.channels.cache.get(interaction.values[0]);
@@ -284,8 +285,8 @@ async function configureStatsChannel(interaction: ChannelSelectMenuInteraction, 
     }
     await prisma.serverStats.upsert({
         where: { gID: interaction.guildId! },
-        update: { [field]: interaction.values[0] },
-        create: { gID: interaction.guildId!, [field]: interaction.values[0] },
+        update: { [field]: interaction.values[0] ?? '' },
+        create: { gID: interaction.guildId!, [field]: interaction.values[0] ?? '' },
     });
     await channelUpdater(interaction.guild!);
     return interaction.update({ components: [await buildSetupContainer('server-stats', interaction.guildId!, prisma)], flags: MessageFlags.IsComponentsV2 });
@@ -299,6 +300,7 @@ async function createServerStatsChannels(interaction: ModalSubmitInteraction, pr
         all: interaction.fields.getTextInputValue('all-name').trim() || 'Total Members',
         users: interaction.fields.getTextInputValue('users-name').trim() || 'Users',
         bots: interaction.fields.getTextInputValue('bots-name').trim() || 'Bots',
+        unverified: interaction.fields.getTextInputValue('unverified-name').trim(),
     };
     const existing = await prisma.serverStats.findUnique({ where: { gID: guild.id } });
     const permissionOverwrites = [
@@ -323,14 +325,17 @@ async function createServerStatsChannels(interaction: ModalSubmitInteraction, pr
         create(existing?.userCountChan ?? '', `${names.users}: 0`),
         create(existing?.botCountChan ?? '', `${names.bots}: 0`),
     ]);
-    await Promise.all([allCountChan, userCountChan, botCountChan].map(async channelId => {
+    const unverifiedCountChan = names.unverified
+        ? await create(existing?.unverifiedCountChan ?? '', `${names.unverified}: ${existing?.unverifiedCount ?? 0}`)
+        : '';
+    await Promise.all([allCountChan, userCountChan, botCountChan, ...(unverifiedCountChan ? [unverifiedCountChan] : [])].map(async channelId => {
         const channel = guild.channels.cache.get(channelId);
         if (channel?.isVoiceBased()) await channel.setParent(statsCategory.id);
     }));
     await prisma.serverStats.upsert({
         where: { gID: guild.id },
-        update: { allCountChan, userCountChan, botCountChan, categoryId: statsCategory.id, allCountName: names.all, userCountName: names.users, botCountName: names.bots },
-        create: { gID: guild.id, allCountChan, userCountChan, botCountChan, categoryId: statsCategory.id, allCountName: names.all, userCountName: names.users, botCountName: names.bots, allCount: 0, userCount: 0, botCount: 0 },
+        update: { allCountChan, userCountChan, botCountChan, unverifiedCountChan, unverifiedCountName: names.unverified || 'Unverified Users', categoryId: statsCategory.id, allCountName: names.all, userCountName: names.users, botCountName: names.bots },
+        create: { gID: guild.id, allCountChan, userCountChan, botCountChan, unverifiedCountChan, unverifiedCountName: names.unverified || 'Unverified Users', categoryId: statsCategory.id, allCountName: names.all, userCountName: names.users, botCountName: names.bots, allCount: 0, userCount: 0, botCount: 0, unverifiedCount: 0 },
     });
     await channelUpdater(guild);
     return interaction.reply({ content: 'Server stats channels are configured. Members can view them but cannot connect.', flags: MessageFlags.Ephemeral });
@@ -598,6 +603,7 @@ export async function buildSetupContainer(system: SetupSystem, guildId: string, 
         const allCountName = stats?.allCountName || 'Total Members';
         const userCountName = stats?.userCountName || 'Users';
         const botCountName = stats?.botCountName || 'Bots';
+        const unverifiedCountName = stats?.unverifiedCountName || 'Unverified Users';
         return container
             .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## Server stats
     Members can view these voice channels but cannot connect. Non-verified members cannot see them. Channel name prefixes are customizable; live counts are appended automatically.
@@ -605,12 +611,14 @@ export async function buildSetupContainer(system: SetupSystem, guildId: string, 
     ${allCountName}: **${voiceChannel(stats?.allCountChan ?? '')}**
     ${userCountName}: **${voiceChannel(stats?.userCountChan ?? '')}**
     ${botCountName}: **${voiceChannel(stats?.botCountChan ?? '')}**
+    ${unverifiedCountName}: **${voiceChannel(stats?.unverifiedCountChan ?? '')}** (${stats?.unverifiedCount ?? 0})
 
 Verified role: **${guild?.verifiedRole ? `<@&${guild.verifiedRole}>` : 'Not configured'}**
 Non-verified role: **${guild?.nonVerifiedRoleId ? `<@&${guild.nonVerifiedRoleId}>` : 'Not configured'}**`))
             .addActionRowComponents(new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(new ChannelSelectMenuBuilder().setCustomId('setup-stats/all').setPlaceholder('Use an existing Total Members voice channel').setChannelTypes(ChannelType.GuildVoice).setDefaultChannels(stats?.allCountChan ? [stats.allCountChan] : [])))
             .addActionRowComponents(new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(new ChannelSelectMenuBuilder().setCustomId('setup-stats/users').setPlaceholder('Use an existing Users voice channel').setChannelTypes(ChannelType.GuildVoice).setDefaultChannels(stats?.userCountChan ? [stats.userCountChan] : [])))
             .addActionRowComponents(new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(new ChannelSelectMenuBuilder().setCustomId('setup-stats/bots').setPlaceholder('Use an existing Bots voice channel').setChannelTypes(ChannelType.GuildVoice).setDefaultChannels(stats?.botCountChan ? [stats.botCountChan] : [])))
+            .addActionRowComponents(new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(new ChannelSelectMenuBuilder().setCustomId('setup-stats/unverified').setPlaceholder('Optional: use an existing Unverified Users voice channel').setMinValues(0).setMaxValues(1).setChannelTypes(ChannelType.GuildVoice).setDefaultChannels(stats?.unverifiedCountChan ? [stats.unverifiedCountChan] : [])))
             .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('setup-stats-create').setLabel('Set names and create missing channels').setStyle(ButtonStyle.Primary)))
             .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('setup-disable/server-stats').setLabel('Disable and remove stats').setStyle(ButtonStyle.Danger)))
             .addActionRowComponents(overviewButton());
@@ -914,7 +922,7 @@ export async function handleSetupInteraction(interaction: SetupInteraction, deps
         return interaction.update({ components: [await buildSetupContainer(system, interaction.guildId!, deps.prisma)], flags: MessageFlags.IsComponentsV2 });
     }
     if (interaction.isChannelSelectMenu() && interaction.customId.startsWith('setup-stats/')) {
-        const field = { all: 'allCountChan', users: 'userCountChan', bots: 'botCountChan' }[interaction.customId.split('/')[1]] as 'allCountChan' | 'userCountChan' | 'botCountChan' | undefined;
+        const field = { all: 'allCountChan', users: 'userCountChan', bots: 'botCountChan', unverified: 'unverifiedCountChan' }[interaction.customId.split('/')[1]] as 'allCountChan' | 'userCountChan' | 'botCountChan' | 'unverifiedCountChan' | undefined;
         if (!field) return;
         return configureStatsChannel(interaction, deps.prisma, field);
     }

@@ -48,7 +48,7 @@ export default eventModule({
         if (user.bot) return;
         if (!reaction.message.guild) return;
         let mmm = reaction.message.guild.members.cache.get(user.id)!;
-        const [Guild, serverStats, welcomeSettings] = await Promise.all([
+        const [Guild, serverStats, welcomeSettings, Verification] = await Promise.all([
             prisma.guild.findFirst({
                 where: {
                     gID: mmm.guild.id
@@ -56,13 +56,15 @@ export default eventModule({
             }),
             prisma.serverStats.findUnique({ where: { gID: mmm.guild.id } }),
             prisma.welcomeSettings.findUnique({ where: { gID: mmm.guild.id } }),
+            prisma.member.findFirst({
+                where: { memberId: mmm.id }
+            })
         ]);
-        if (!Guild) return;
+        if (!Guild || !Guild.reactionMessageId) return;
         if (message.id === Guild.reactionMessageId && reaction.emoji.toString()) {
             let vRole = message.guild?.roles.cache.get(Guild.verifiedRole);
             if (!vRole) return;
             if (!mmm.roles.cache.has(vRole.id)) {
-                if (serverStats && mmm.guild.memberCount === serverStats.allCount) return;
                 await message.guild.members.cache
                     .get(user.id)
                     ?.roles.add(vRole)
@@ -73,40 +75,37 @@ export default eventModule({
                         ?.roles.remove(Guild.nonVerifiedRoleId)
                         .catch(err => console.log(err));
                 }
+            }
+            if (welcomeSettings?.enabled && welcomeSettings?.channelId) {
                 const welcomeChannel: TextChannel = welcomeSettings?.channelId ? await mmm.guild.channels.fetch(welcomeSettings.channelId).catch(() => null) as TextChannel : mmm.guild.systemChannel as TextChannel;
                 await welcomeCreate(mmm, mmm.guild.name, counts.users, welcomeChannel, {
                     intro: Guild.introC,
                     roles: Guild.rolesChannelId
-                }).then(async () => {
-                    const Verification = await prisma.member.findFirst({
-                        where: { memberId: mmm.id }
-                    });
-                    if (!Verification) return;
-                    const channel = (await message.guild?.channels.fetch(Guild.modC)) as TextChannel;
-                    const msg = await channel.messages.fetch(Verification.messageId);
-                    await msg
-                        .edit({
-                            components: [],
-                            embeds: [
-                                EmbedBuilder.from(msg.embeds[0])
-                                    .setFields([
-                                        {
-                                            name: 'Verification: ',
-                                            value: `✅ - ${mmm} successfully verified!`
-                                        }
-                                    ])
-                                    .setFooter(null)
-                            ]
-                        })
-                        .then(async () => {
-                            await prisma.member.delete({ where: { id: Verification.id } });
-                        })
-                        .finally(async () => {
-                            if (serverStats)
-                                await channelUpdater(mmm.guild);
-                        });
-                });
+                })
             }
+
+            if (Verification) {
+                const channel = (await message.guild?.channels.fetch(Guild.modC)) as TextChannel;
+                if (!channel) return;
+                const msg = await channel.messages.fetch(Verification.messageId);
+                await msg
+                    .edit({
+                        components: [],
+                        embeds: [
+                            EmbedBuilder.from(msg.embeds[0])
+                                .setFields([
+                                    {
+                                        name: 'Verification: ',
+                                        value: `✅ - ${mmm} successfully verified!`
+                                    }
+                                ])
+                                .setFooter(null)
+                        ]
+                    })
+                await prisma.member.delete({ where: { id: Verification.id } });
+            }
+            
+            if (serverStats) await channelUpdater(mmm.guild);
         }
     }
 });
