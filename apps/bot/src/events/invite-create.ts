@@ -6,7 +6,7 @@ export default eventModule({
     name: Events.InviteCreate,
     async execute(invite) {
         console.log(`Invite created: ${invite.code}`);
-        // const guild = invite.guild as Guild;
+        const guild = invite.guild as Guild;
         // const member = guild.members.cache.get(invite.inviter?.id!);
 
         // if (invite.channel !== guild.rulesChannel) { 
