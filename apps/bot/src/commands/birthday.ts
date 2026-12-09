@@ -80,8 +80,50 @@ export default commandModule({
     {
       name: 'get',
       type: ApplicationCommandOptionType.Subcommand,
-      description: 'Check a global birthday.',
+      description: 'Check a global birthday or a list of birthdays in a month.',
       options: [{ type: ApplicationCommandOptionType.User, name: 'user-to-get', description: 'Select a user.', required: false }]
+    },
+    {
+      name: 'list',
+      type: ApplicationCommandOptionType.Subcommand,
+      description: 'List of birthdays in a month or day.',
+      options: [
+        {
+          name: 'month', type: ApplicationCommandOptionType.String, description: 'Choose a month', required: true, autocomplete: true, command: {
+            onEvent: [], execute: async (ctx) => {
+              const focused = ctx.options.getFocused(true);
+              const query = focused.value.toLowerCase();
+              const choices = MONTHS
+                .map((name, i) => ({ name, value: String(i + 1) }))
+                .filter(m => m.name.toLowerCase().startsWith(query) || m.value === query)
+                .slice(0, 25);
+
+              return await ctx.respond(choices);
+            }
+          }
+        },
+        {
+          name: 'day', type: ApplicationCommandOptionType.String, description: 'Choose a day', required: false, autocomplete: true, command: {
+            onEvent: [], execute: async (ctx) => {
+              const focused = ctx.options.getFocused(true);
+              const monthValue = ctx.options.getString('month');
+              const monthIndex = Number(monthValue) - 1;
+
+              if (!monthValue || !(monthIndex >= 0 && monthIndex < 12)) {
+                return ctx.respond([]);
+              }
+
+              const query = focused.value;
+              const choices = Array.from({ length: DAYS_IN_MONTH[monthIndex] }, (_, i) => String(i + 1))
+                .filter(d => d.startsWith(query))
+                .slice(0, 25)
+                .map(d => ({ name: d, value: d }));
+
+              return await ctx.respond(choices);
+            }
+          }
+        },
+      ]
     }
   ],
   async execute(ctx, { deps }) {
@@ -148,8 +190,23 @@ export default commandModule({
       return ctx.reply({ flags: 64, content: `I have updated ${pronoun(targetId)} birthday to \`${entry.date}\`.` });
     }
 
+    if (sub === 'list') {
+      const month = ctx.options.getString('month', true);
+      const day = ctx.options.getString('day', false);
+      const response = await deps['task-logger'].bdays.getBirthdayList(ctx.guild!, month, day ?? undefined)
+
+      return await ctx.reply({ embeds: [ response] })
+    }
+
     if (!isAdministrator(ctx) && targetId !== ctx.user.id) return ctx.reply({ flags: 64, content: "You do not have permission to delete other users' birthdays." });
     const deleted = await deps.prisma.birthdayEntry.deleteMany({ where: { userID: targetId } });
     return ctx.reply({ flags: 64, content: deleted.count ? `I have deleted ${pronoun(targetId)} birthday from my memory.` : `I do not have ${pronoun(targetId)} birthday saved in my memory.` });
   }
 });
+
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];

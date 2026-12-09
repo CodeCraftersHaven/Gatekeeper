@@ -11,22 +11,37 @@ export default scheduledTask({
       include: { subscriptions: { include: { birthday: { include: { settings: true } } } } }
     });
 
+    const guildBirthdays = new Map<string, string[]>();
+
     for (const entry of entries) {
       for (const subscription of entry.subscriptions) {
         if (!subscription.birthday.settings.enabled) continue;
         const guildId = subscription.gID;
-        const guild = c.guilds.cache.get(guildId);
-        if (!guild) continue;
-
-        await guild.members.fetch();
-        const birthdayChannel = guild.channels.cache.get(subscription.birthday.settings.announceChannelId);
-        if (!birthdayChannel || !birthdayChannel.isTextBased()) continue;
-
-        const message = `@everyone, We have a birthday today!\n${getRandomMessage([`<@${entry.userID}>`])}`;
-        await birthdayChannel.send(message);
-        await i.channelSend(guild, 'Task: `birthday` congratulated 1 person.');
-        await i.bdaySend(guild, today());
+        if (!guildBirthdays.has(guildId)) {
+          guildBirthdays.set(guildId, []);
+        }
+        guildBirthdays.get(guildId)!.push(`<@${entry.userID}>`);
       }
+    }
+
+    for (const [guildId, userIds] of guildBirthdays) {
+      const guild = c.guilds.cache.get(guildId);
+      if (!guild) continue;
+
+      await guild.members.fetch();
+
+      const birthdayData = await p.birthday.findUnique({
+        where: { gID: guildId },
+        include: { settings: true }
+      });
+
+      if (!birthdayData?.settings.announceChannelId) continue;
+
+      const birthdayChannel = guild.channels.cache.get(birthdayData.settings.announceChannelId);
+      if (!birthdayChannel || !birthdayChannel.isTextBased()) continue;
+
+      const message = `@everyone, We have ${userIds.length > 1 ? 'some birthdays' : 'a birthday'} today!\n${getRandomMessage(userIds)}`;
+      await birthdayChannel.send(message);
     }
   }
 });

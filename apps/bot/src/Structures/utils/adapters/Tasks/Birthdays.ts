@@ -66,6 +66,61 @@ export class Birthdays extends BaseTaskLogger {
     await this.sendBirthdayEmbed(birthdayLogChannel, guildDoc.settings.logMessageId || null, embed);
   }
 
+  public async getBirthdayList(guild: Guild, month: string, day?: string): Promise<EmbedBuilder> {
+    let title = '';
+    let description = 'No birthdays found for this period.';
+
+    const guildData = await this.getGuildBirthdayData(guild);
+    if (!guildData) {
+      title = 'No Guild Data';
+      description = "I didn't find any birthday data for this server.";
+      return this.createEmbed(title, description);
+    }
+
+    const subbed = guildData.guildBirthdays;
+    if (!subbed?.birthdays.length) {
+      description = 'No birthdays recorded for this server.';
+      return this.createEmbed('Birthdays', description);
+    }
+
+    const monthNum = parseInt(month);
+    if (isNaN(monthNum) || monthNum < 1 || monthNum > 12) {
+      title = 'Invalid Month';
+      description = 'Please provide a valid month (1-12).';
+      return this.createEmbed(title, description);
+    }
+
+    const monthName = new Date(2000, monthNum - 1).toLocaleString('default', { month: 'long' });
+    title = day ? `Birthdays on ${monthName} ${day}` : `Birthdays in ${monthName}`;
+
+
+    let filtered = subbed.birthdays.filter(birthday => {
+      const [bMonth] = birthday.date.split('/').map(Number);
+      return bMonth === monthNum;
+    });
+
+    if (day) {
+      const dayNum = parseInt(day);
+      if (isNaN(dayNum) || dayNum < 1 || dayNum > 31) {
+        title = 'Invalid Day';
+        description = 'Please provide a valid day (1-31).';
+        return this.createEmbed(title, description);
+      }
+      filtered = filtered.filter(birthday => {
+        const [, bDay] = birthday.date.split('/').map(Number);
+        return bDay === dayNum;
+      });
+    }
+
+    if (!filtered.length) {
+      return this.createEmbed(title, description);
+    }
+
+    this.sortBirthdays(filtered, !day);
+    description = filtered.map(b => this.formatBirthdayEntry(guild, b)).join('\n');
+    return this.createEmbed(title, description);
+  }
+
   private formatBirthdayList(guild: Guild, birthdays: Birthday[]): string {
     const birthdaysByMonth = birthdays.reduce<Record<string, Birthday[]>>((acc, birthday) => {
       const [month] = birthday.date.split('/');
