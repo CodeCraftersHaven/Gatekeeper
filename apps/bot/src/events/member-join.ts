@@ -16,9 +16,13 @@ export default eventModule({
     async execute(member) {
         if (member.partial) await member.fetch();
         const prisma = Service('prisma');
-        const Guild = await prisma.guild.findFirst({
-            where: { gID: member.guild.id }
-        });
+        const [Guild, Verification] = await Promise.all([
+            await prisma.guild.findFirst({
+                where: { gID: member.guild.id }
+            }), await prisma.member.findFirst({
+                where: { memberId: member.id }
+            })
+        ]);
         if (Guild && Guild.modC.length > 0) {
             let mod = member.guild?.channels.cache.get(Guild.modC) as TextChannel;
             if (!mod) return;
@@ -46,7 +50,6 @@ export default eventModule({
             }
 
             await member.roles.add(Guild.nonVerifiedRoleId);
-            let Verification = await prisma.member.findFirst({ where: { memberId: member.id } });
             let embeds = [
                 new EmbedBuilder({
                     author: {
@@ -85,21 +88,19 @@ export default eventModule({
                 components
             });
             if (!Verification) {
-                Verification = await prisma.member.create({
+                return await prisma.member.create({
                     data: { memberId: member.id, messageId: msg.id }
                 });
             } else {
-                if (Verification && Verification.messageId !== msg.id) {
-                    const oldMessage = await mod.messages.fetch(Verification.messageId!);
+                if (Verification.messageId !== msg.id) {
+                    const oldMessage = await mod.messages.fetch(Verification.messageId);
                     if (oldMessage) {
                         await oldMessage.delete().then(async () => {
                             await prisma.member.update({
-                                where: { id: Verification?.id! },
-                                data: {
-                                    messageId: msg.id
-                                }
+                                where: { id: Verification.id },
+                                data: { messageId: msg.id }
                             });
-                        });
+                        }).catch(() => null)
                     }
                 }
             }
