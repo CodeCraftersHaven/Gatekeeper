@@ -1,3 +1,4 @@
+import type { Gatekeeper } from '#Gatekeeper';
 import { env } from '#utils'
 import { ShardingManager, Shard } from 'discord.js';
 import { fileURLToPath } from 'node:url';
@@ -22,11 +23,21 @@ const manager = new ShardingManager(botFile, {
     execArgv: process.execArgv,
 });
 
+let initialSpawnComplete = false;
+
 manager.on('shardCreate', (shard: Shard) => {
     console.log(`[Manager] Launched Shard #${shard.id}`);
 
     shard.on('ready', () => {
-        console.log(`[Shard #${shard.id}] Ready and connected to Discord Gateway.`);
+        console.log(`[Shard #${shard.id}] Ready (Idle until cluster boot completes).`);
+
+        if (initialSpawnComplete) {
+            void shard.eval(async (c) => {
+                const gk = c as Gatekeeper;
+                gk.clusterReady = true;
+                await gk.updatePresence?.();
+            });
+        }
     });
 
     shard.on('disconnect', () => {

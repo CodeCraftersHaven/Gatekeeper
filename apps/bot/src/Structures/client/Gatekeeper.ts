@@ -1,8 +1,16 @@
-import { Client, GatewayIntentBits, Partials } from 'discord.js';
+import {
+  ActivityType,
+  Client,
+  GatewayIntentBits,
+  Partials,
+  PresenceUpdateStatus,
+} from 'discord.js';
 
 export class Gatekeeper extends Client {
   public readonly shardId: number;
   public readonly totalShards: number;
+  public clusterReady = false;
+  public updatePresence?: () => Promise<void>;
 
   constructor() {
     super({
@@ -16,7 +24,7 @@ export class Gatekeeper extends Client {
         GatewayIntentBits.GuildVoiceStates,
         GatewayIntentBits.GuildWebhooks,
         GatewayIntentBits.MessageContent,
-        GatewayIntentBits.DirectMessages
+        GatewayIntentBits.DirectMessages,
       ],
       partials: [
         Partials.Channel,
@@ -25,12 +33,22 @@ export class Gatekeeper extends Client {
         Partials.Message,
         Partials.Reaction,
         Partials.ThreadMember,
-        Partials.User
+        Partials.User,
       ],
       allowedMentions: {
         repliedUser: false,
-        parse: ['everyone', 'roles', 'users']
-      }
+        parse: ['everyone', 'roles', 'users'],
+      },
+      presence: {
+        status: PresenceUpdateStatus.Idle,
+        activities: [
+          {
+            name: 'Custom Status',
+            type: ActivityType.Custom,
+            state: '🟡 Starting up shards...',
+          },
+        ],
+      },
     });
 
     this.shardId = this.shard?.ids[0] ?? 0;
