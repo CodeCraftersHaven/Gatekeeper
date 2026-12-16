@@ -2,6 +2,7 @@ import { channelUpdater, type PrismaClient } from '#utils';
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import {
     ActionRowBuilder,
+    BaseGuildTextChannel,
     ButtonBuilder,
     ButtonStyle,
     ComponentType,
@@ -22,7 +23,7 @@ import {
 type VerificationInteraction = ButtonInteraction | ModalSubmitInteraction;
 type VerificationMode = 'reaction' | 'button' | 'password';
 
-export function verificationPanelComponents(mode: VerificationMode, existingComponents: Message['components'] = []) {
+export function verificationPanelComponents(mode: VerificationMode, existingComponents: Message['components'] = [], buttonLabel = 'Verify with password') {
     const preservedComponents = existingComponents
         .filter(row => row.type !== ComponentType.ActionRow || !row.components.some(component => 'customId' in component && component.customId?.startsWith('verification:')))
         .map(row => row.toJSON());
@@ -30,7 +31,7 @@ export function verificationPanelComponents(mode: VerificationMode, existingComp
     if (preservedComponents.length >= 5) throw new Error('This message already has the maximum number of component rows.');
     const button = new ButtonBuilder()
         .setCustomId(mode === 'password' ? 'verification:password' : 'verification:accept')
-        .setLabel(mode === 'password' ? 'Verify with password' : 'Verify')
+        .setLabel(mode === 'password' ? buttonLabel : 'Verify')
         .setStyle(ButtonStyle.Success);
     return [...preservedComponents, new ActionRowBuilder<ButtonBuilder>().addComponents(button)];
 }
@@ -63,8 +64,11 @@ export async function hashVerificationPassword(password: string) {
 
 export function verificationPasswordChangeModal() {
     return new ModalBuilder().setCustomId('verification-password-change-submit').setTitle('Change verification password').addLabelComponents(
-        new LabelBuilder().setLabel('New password').setDescription('This is not shown again after saving.').setTextInputComponent(
-            new TextInputBuilder().setCustomId('verification-password-new').setStyle(TextInputStyle.Short).setRequired(true).setMinLength(1).setMaxLength(100).setPlaceholder('Enter the new server password')
+        new LabelBuilder().setLabel('New password (optional)').setDescription('Leave blank to keep the current password.').setTextInputComponent(
+            new TextInputBuilder().setCustomId('verification-password-new').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(100).setPlaceholder('Enter a new server password')
+        ),
+        new LabelBuilder().setLabel('Button label (optional)').setDescription('Leave blank to keep the current label.').setTextInputComponent(
+            new TextInputBuilder().setCustomId('verification-button-label').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(80).setPlaceholder('Verify with password')
         )
     );
 }
@@ -81,12 +85,41 @@ export async function handleVerificationPasswordChange(interaction: ModalSubmitI
         return true;
     }
     const password = interaction.fields.getTextInputValue('verification-password-new').trim();
-    if (!password) {
-        await interaction.reply({ content: 'Password cannot be empty.', flags: MessageFlags.Ephemeral });
+    const enteredLabel = interaction.fields.getTextInputValue('verification-button-label').trim();
+    if (!password && !enteredLabel) {
+        await interaction.reply({ content: 'Enter a new password or button label to update.', flags: MessageFlags.Ephemeral });
         return true;
     }
-    await prisma.guild.update({ where: { gID: interaction.guildId }, data: { verificationPasswordHash: await hashVerificationPassword(password) } });
-    await interaction.reply({ content: 'Verification password changed. Share the new password with members through your rules or another private method.', flags: MessageFlags.Ephemeral });
+    if (enteredLabel.length > 80) {
+        await interaction.reply({ content: 'Button label must be 80 characters or fewer.', flags: MessageFlags.Ephemeral });
+        return true;
+    }
+    const buttonLabel = enteredLabel || settings.verificationButtonLabel || 'Verify with password';
+    await prisma.guild.update({
+        where: { gID: interaction.guildId },
+        data: {
+            ...(password ? { verificationPasswordHash: await hashVerificationPassword(password) } : {}),
+            ...(enteredLabel ? { verificationButtonLabel: buttonLabel } : {}),
+        },
+    });
+    if (enteredLabel) {
+        const panel = await prisma.systemSetupPanel.findUnique({ where: { gID_system: { gID: interaction.guildId, system: 'verification' } } });
+        if (panel?.messageId) {
+            const channel = await interaction.guild.channels.fetch(panel.channelId);
+            if (channel instanceof BaseGuildTextChannel) {
+                const message = await channel.messages.fetch(panel.messageId);
+                if (message.author.id === interaction.client.user.id) {
+                    await message.edit({ components: verificationPanelComponents('password', message.components, buttonLabel) });
+                }
+            }
+        }
+    }
+    await interaction.reply({
+        content: password
+            ? 'Verification password changed. Share the new password with members through your rules or another private method.'
+            : 'Verification button label changed.',
+        flags: MessageFlags.Ephemeral,
+    });
     return true;
 }
 

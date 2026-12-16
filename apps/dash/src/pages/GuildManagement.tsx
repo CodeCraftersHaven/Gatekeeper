@@ -446,14 +446,14 @@ export function GuildManagement() {
             setError("Choose a verification channel, verified role, and non-verified role first.");
             return;
         }
-        if (settings.verificationMode === "password" && !verificationPassword.trim()) {
+        if (settings.verificationMode === "password" && !settings.verificationPanelMessageId && !verificationPassword.trim()) {
             setError("Enter a verification password before saving password mode.");
             return;
         }
         setVerificationSaving(true);
         setError(null);
         try {
-            const result = await createVerificationPanel(guildId, { channelId: verificationChannelId, verifiedRole: verificationVerifiedRole, nonVerifiedRoleId: verificationNonVerifiedRole, mode: settings.verificationMode ?? "reaction", messageId: verificationExistingMessageId.trim() || undefined, password: settings.verificationMode === "password" ? verificationPassword.trim() : undefined });
+            const result = await createVerificationPanel(guildId, { channelId: verificationChannelId, verifiedRole: verificationVerifiedRole, nonVerifiedRoleId: verificationNonVerifiedRole, mode: settings.verificationMode ?? "reaction", messageId: verificationExistingMessageId.trim() || undefined, password: settings.verificationMode === "password" ? verificationPassword.trim() || undefined : undefined, buttonLabel: String(settings.verificationButtonLabel ?? "Verify with password").trim() });
             setSettings((current) => ({ ...current, verifiedRole: verificationVerifiedRole, nonVerifiedRoleId: verificationNonVerifiedRole, verificationPanelMessageId: "created" }));
             setVerificationPassword("");
             setNotice(result.updated ? "Verification method updated." : "Verification panel created.");
@@ -716,8 +716,11 @@ export function GuildManagement() {
                                     <option value="button">One-click Verify button</option>
                                     <option value="password">Password verification</option>
                                 </select>
-                                <p className="mt-2 text-sm text-slate-400">Password mode uses a password set here. Share it with members through your rules or another private method.</p>
-                                {settings.verificationMode === "password" && <label className="mt-4 block text-sm text-slate-300">{settings.verificationPanelMessageId ? "New verification password" : "Verification password"}<input type="password" autoComplete="new-password" maxLength={100} value={verificationPassword} onChange={(event) => setVerificationPassword(event.target.value)} placeholder="Enter a server password" className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white sm:max-w-md" /></label>}
+                                <p className="mt-2 text-sm text-slate-400">Password mode uses a password set here. Share it with members through your rules or another private method. Save the verification method to apply button label changes.</p>
+                                {settings.verificationMode === "password" && <>
+                                    <label className="mt-4 block text-sm text-slate-300">Button label<input type="text" maxLength={80} value={String(settings.verificationButtonLabel ?? "Verify with password")} onChange={(event) => updateSetting("verificationButtonLabel", event.target.value)} placeholder="Verify with password" className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white sm:max-w-md" /></label>
+                                    <label className="mt-4 block text-sm text-slate-300">{settings.verificationPanelMessageId ? "New verification password (optional)" : "Verification password"}<input type="password" autoComplete="new-password" maxLength={100} value={verificationPassword} onChange={(event) => setVerificationPassword(event.target.value)} placeholder={settings.verificationPanelMessageId ? "Leave blank to keep the current password" : "Enter a server password"} className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white sm:max-w-md" /></label>
+                                </>}
                             </div>
                             <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
                                 <h2 className="font-semibold text-white">Verification channel</h2>

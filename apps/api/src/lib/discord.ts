@@ -168,20 +168,20 @@ export async function createBotEmbedMessage(channelId: string, title: string, de
 
 type BotVerificationMode = "reaction" | "button" | "password";
 
-function botVerificationComponents(mode: BotVerificationMode) {
+function botVerificationComponents(mode: BotVerificationMode, buttonLabel = "Verify with password") {
   if (mode === "reaction") return [];
   return [{
     type: 1,
     components: [{
       type: 2,
       custom_id: mode === "password" ? "verification:password" : "verification:accept",
-      label: mode === "password" ? "Verify with password" : "Verify",
+      label: mode === "password" ? buttonLabel : "Verify",
       style: 3,
     }],
   }];
 }
 
-export function createBotVerificationMessage(channelId: string, mode: BotVerificationMode) {
+export function createBotVerificationMessage(channelId: string, mode: BotVerificationMode, buttonLabel?: string) {
   const description = mode === "reaction"
     ? "React with any emoji to verify and unlock the server."
     : mode === "password"
@@ -190,17 +190,17 @@ export function createBotVerificationMessage(channelId: string, mode: BotVerific
   return discordFetch<{ id: string }>(`/channels/${channelId}/messages`, env.DISCORD_TOKEN, "Bot", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ embeds: [{ title: "Member verification", description, color: 0x57f287 }], components: botVerificationComponents(mode) }),
+    body: JSON.stringify({ embeds: [{ title: "Member verification", description, color: 0x57f287 }], components: botVerificationComponents(mode, buttonLabel) }),
   });
 }
 
-export function updateBotVerificationMessage(channelId: string, messageId: string, mode: BotVerificationMode) {
+export function updateBotVerificationMessage(channelId: string, messageId: string, mode: BotVerificationMode, buttonLabel?: string) {
   return discordFetch<{ components?: Array<{ type: number; components?: Array<{ custom_id?: string }> }> }>(`/channels/${channelId}/messages/${messageId}`, env.DISCORD_TOKEN, "Bot")
     .then((message) => {
       const components = (message.components ?? [])
         .map((row) => ({ ...row, components: row.components?.filter((component) => !component.custom_id?.startsWith("verification:")) }))
         .filter((row) => row.type !== 1 || (row.components?.length ?? 0) > 0);
-      const verificationComponents = botVerificationComponents(mode);
+      const verificationComponents = botVerificationComponents(mode, buttonLabel);
       if (verificationComponents.length && components.length >= 5) throw new Error("This message already has the maximum number of component rows.");
       return discordFetch<{ id: string }>(`/channels/${channelId}/messages/${messageId}`, env.DISCORD_TOKEN, "Bot", {
     method: "PATCH",

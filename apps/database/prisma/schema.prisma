@@ -177,6 +177,7 @@ model Guild {
     reactionMessageId        String  @default("")
     verificationMode         String  @default("reaction")
     verificationPasswordHash String  @default("")
+    verificationButtonLabel  String  @default("Verify with password")
     leaveEnabled             Boolean @default(false)
     leaveChannelId           String  @default("")
     introC                   String  @default("")

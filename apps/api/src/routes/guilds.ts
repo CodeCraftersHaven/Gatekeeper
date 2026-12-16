@@ -158,6 +158,7 @@ export default async function guildRoutes(fastify: FastifyInstance) {
             verificationChannelId: verificationPanel?.channelId ?? "",
             verificationPanelMessageId: verificationPanel?.messageId ?? "",
             verificationMode: guild?.verificationMode ?? "reaction",
+            verificationButtonLabel: guild?.verificationButtonLabel ?? "Verify with password",
           },
           channels: channels
             .map((channel) => ({
@@ -177,7 +178,7 @@ export default async function guildRoutes(fastify: FastifyInstance) {
 
   fastify.post<{
     Params: { guildId: string };
-    Body: { channelId?: string; verifiedRole?: string; nonVerifiedRoleId?: string; mode?: string; messageId?: string; password?: string };
+    Body: { channelId?: string; verifiedRole?: string; nonVerifiedRoleId?: string; mode?: string; messageId?: string; password?: string; buttonLabel?: string };
   }>(
     "/:guildId/verification",
     { preHandler: fastify.authenticate },
@@ -194,19 +195,24 @@ export default async function guildRoutes(fastify: FastifyInstance) {
         const mode = request.body.mode ?? "reaction";
         const existingMessageId = request.body.messageId?.trim();
         const password = request.body.password?.trim();
+        const rawButtonLabel = request.body.buttonLabel;
+        if (rawButtonLabel !== undefined && typeof rawButtonLabel !== "string") return reply.code(400).send({ error: "The verification button label must be text." });
+        const buttonLabel = typeof rawButtonLabel === "string" ? rawButtonLabel.trim() : "Verify with password";
         if (!channelId || !verifiedRole || !nonVerifiedRoleId) return reply.code(400).send({ error: "A verification channel, verified role, and non-verified role are required." });
         if (mode !== "reaction" && mode !== "button" && mode !== "password") return reply.code(400).send({ error: "Choose a valid verification mode." });
-        if (mode === "password" && (!password || password.length > 100)) return reply.code(400).send({ error: "A verification password between 1 and 100 characters is required." });
-        const passwordHash = mode === "password" ? await hashVerificationPassword(password!) : undefined;
+        if (buttonLabel.length < 1 || buttonLabel.length > 80) return reply.code(400).send({ error: "The verification button label must be between 1 and 80 characters." });
+        const currentGuild = await fastify.prisma.guild.findUnique({ where: { gID: guildId } });
+        if (mode === "password" && ((!password && !currentGuild?.verificationPasswordHash) || (password && password.length > 100))) return reply.code(400).send({ error: "A verification password between 1 and 100 characters is required when first enabling password verification." });
+        const passwordHash = mode === "password" && password ? await hashVerificationPassword(password) : undefined;
         const existingPanel = await fastify.prisma.systemSetupPanel.findUnique({ where: { gID_system: { gID: guildId, system: "verification" } } });
         const targetChannelId = existingPanel?.channelId ?? channelId;
         const targetMessageId = existingPanel?.messageId ?? existingMessageId;
         const message = targetMessageId
-          ? await updateBotVerificationMessage(targetChannelId, targetMessageId, mode)
-          : await createBotVerificationMessage(targetChannelId, mode);
+          ? await updateBotVerificationMessage(targetChannelId, targetMessageId, mode, buttonLabel)
+          : await createBotVerificationMessage(targetChannelId, mode, buttonLabel);
         if (mode === "reaction") await addBotReaction(targetChannelId, message.id, "✅");
         await fastify.prisma.$transaction([
-          fastify.prisma.guild.upsert({ where: { gID: guildId }, update: { verifiedRole, nonVerifiedRoleId, verificationMode: mode, reactionMessageId: mode === "reaction" ? message.id : "", ...(passwordHash ? { verificationPasswordHash: passwordHash } : {}) }, create: { gID: guildId, gName: userGuild.name, verifiedRole, nonVerifiedRoleId, verificationMode: mode, reactionMessageId: mode === "reaction" ? message.id : "", ...(passwordHash ? { verificationPasswordHash: passwordHash } : {}) } }),
+          fastify.prisma.guild.upsert({ where: { gID: guildId }, update: { verifiedRole, nonVerifiedRoleId, verificationMode: mode, verificationButtonLabel: buttonLabel, reactionMessageId: mode === "reaction" ? message.id : "", ...(passwordHash ? { verificationPasswordHash: passwordHash } : {}) }, create: { gID: guildId, gName: userGuild.name, verifiedRole, nonVerifiedRoleId, verificationMode: mode, verificationButtonLabel: buttonLabel, reactionMessageId: mode === "reaction" ? message.id : "", ...(passwordHash ? { verificationPasswordHash: passwordHash } : {}) } }),
                 fastify.prisma.systemSetupPanel.upsert({ where: { gID_system: { gID: guildId, system: "verification" } }, update: { channelId: targetChannelId, messageId: message.id }, create: { id: `${guildId}-verification`, gID: guildId, system: "verification", channelId: targetChannelId, messageId: message.id } }),
         ]);
         return { messageId: message.id, updated: Boolean(existingPanel?.messageId) };

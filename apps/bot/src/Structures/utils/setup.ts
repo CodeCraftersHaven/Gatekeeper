@@ -415,7 +415,7 @@ async function createVerificationPanel(interaction: ButtonInteraction | ModalSub
     if (customEmbed?.imageUrl) embed.setImage(customEmbed.imageUrl);
     const message = await channel.send({
         embeds: [embed],
-        components: verificationPanelComponents(mode),
+        components: verificationPanelComponents(mode, [], settings.verificationButtonLabel ?? 'Verify with password'),
     });
     if (mode === 'reaction') await message.react('✅');
     await prisma.$transaction([
@@ -464,10 +464,13 @@ function existingVerificationMessageModal() {
     );
 }
 
-function verificationPasswordSetupModal() {
+function verificationPasswordSetupModal(buttonLabel = 'Verify with password') {
     return new ModalBuilder().setCustomId('setup-verification-password-submit').setTitle('Set verification password').addLabelComponents(
         new LabelBuilder().setLabel('Password').setDescription('Share this with members through your rules or another private method.').setTextInputComponent(
             new TextInputBuilder().setCustomId('verification-password-value').setStyle(TextInputStyle.Short).setRequired(true).setMinLength(1).setMaxLength(100).setPlaceholder('Choose a server verification password')
+        ),
+        new LabelBuilder().setLabel('Button label').setTextInputComponent(
+            new TextInputBuilder().setCustomId('verification-button-label').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(80).setValue(buttonLabel).setPlaceholder('Verify with password')
         )
     );
 }
@@ -486,7 +489,7 @@ async function attachVerificationMessage(interaction: ModalSubmitInteraction, pr
     if (!message) return interaction.reply({ content: 'That message was not found in the selected channel.', flags: MessageFlags.Ephemeral });
     if (message.author.id !== interaction.client.user.id) return interaction.reply({ content: 'The bot can only add verification controls to a message it sent.', flags: MessageFlags.Ephemeral });
     const mode = settings.verificationMode === 'button' || settings.verificationMode === 'password' ? settings.verificationMode : 'reaction';
-    await message.edit({ components: verificationPanelComponents(mode, message.components) });
+    await message.edit({ components: verificationPanelComponents(mode, message.components, settings.verificationButtonLabel ?? 'Verify with password') });
     if (mode === 'reaction') await message.react('✅');
     await prisma.$transaction([
         prisma.guild.update({ where: { gID: guild.id }, data: { reactionMessageId: mode === 'reaction' ? message.id : '' } }),
@@ -840,7 +843,10 @@ export async function handleSetupInteraction(interaction: SetupInteraction, deps
     if (interaction.isStringSelectMenu() && interaction.customId === 'setup-verification-mode') {
         const mode = interaction.values[0];
         if (mode !== 'reaction' && mode !== 'button' && mode !== 'password') return;
-        if (mode === 'password') return interaction.showModal(verificationPasswordSetupModal());
+        if (mode === 'password') {
+            const settings = await deps.prisma.guild.findUnique({ where: { gID: interaction.guildId! } });
+            return interaction.showModal(verificationPasswordSetupModal(settings?.verificationButtonLabel ?? 'Verify with password'));
+        }
         await deps.prisma.guild.upsert({
             where: { gID: interaction.guildId! },
             update: { verificationMode: mode },
@@ -852,7 +858,8 @@ export async function handleSetupInteraction(interaction: SetupInteraction, deps
             if (channel instanceof BaseGuildTextChannel) {
                 const message = await channel.messages.fetch(panel.messageId).catch(() => null);
                 if (message && message.author.id === interaction.client.user.id) {
-                    await message.edit({ components: verificationPanelComponents(mode, message.components) });
+                    const settings = await deps.prisma.guild.findUnique({ where: { gID: interaction.guildId! } });
+                    await message.edit({ components: verificationPanelComponents(mode, message.components, settings?.verificationButtonLabel ?? 'Verify with password') });
                     if (mode === 'reaction') await message.react('✅').catch(() => undefined);
                 }
             }
@@ -1049,18 +1056,20 @@ export async function handleSetupInteraction(interaction: SetupInteraction, deps
         if (!isAdministrator(interaction)) return interaction.reply({ content: 'Administrator permission is required to set the verification password.', flags: MessageFlags.Ephemeral });
         const password = interaction.fields.getTextInputValue('verification-password-value').trim();
         if (!password) return interaction.reply({ content: 'Password cannot be empty.', flags: MessageFlags.Ephemeral });
+        const buttonLabel = interaction.fields.getTextInputValue('verification-button-label').trim();
+        if (!buttonLabel || buttonLabel.length > 80) return interaction.reply({ content: 'Button label must be between 1 and 80 characters.', flags: MessageFlags.Ephemeral });
         const passwordHash = await hashVerificationPassword(password);
         await deps.prisma.guild.upsert({
             where: { gID: interaction.guildId! },
-            update: { verificationMode: 'password', verificationPasswordHash: passwordHash },
-            create: { gID: interaction.guildId!, gName: interaction.guild?.name ?? 'Guild', verificationMode: 'password', verificationPasswordHash: passwordHash },
+            update: { verificationMode: 'password', verificationPasswordHash: passwordHash, verificationButtonLabel: buttonLabel },
+            create: { gID: interaction.guildId!, gName: interaction.guild?.name ?? 'Guild', verificationMode: 'password', verificationPasswordHash: passwordHash, verificationButtonLabel: buttonLabel },
         });
         const panel = await setupPanel(deps.prisma, interaction.guildId!, 'verification');
         if (panel?.messageId) {
             const channel = await interaction.guild?.channels.fetch(panel.channelId).catch(() => null);
             if (channel instanceof BaseGuildTextChannel) {
                 const message = await channel.messages.fetch(panel.messageId).catch(() => null);
-                if (message && message.author.id === interaction.client.user.id) await message.edit({ components: verificationPanelComponents('password', message.components) });
+                if (message && message.author.id === interaction.client.user.id) await message.edit({ components: verificationPanelComponents('password', message.components, buttonLabel) });
             }
             await deps.prisma.guild.update({ where: { gID: interaction.guildId! }, data: { reactionMessageId: '' } });
         }

@@ -196,6 +196,7 @@ export interface GuildSettings {
     verificationChannelId: string;
     verificationPanelMessageId: string;
     verificationMode: VerificationMode;
+    verificationButtonLabel: string;
 }
 
 export type VerificationMode = 'button' | 'reaction' | 'password';
