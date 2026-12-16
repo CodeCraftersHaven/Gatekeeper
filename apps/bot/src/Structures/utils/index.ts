@@ -18,3 +18,4 @@ export * from './verification.js';
 export * from './poll.js';
 export * from './sticky.js'
 export * from './dailies.js';
+export * from './containerRenderer.js';

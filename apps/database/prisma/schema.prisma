@@ -428,3 +428,19 @@ model ContainerTemplate {
     @@unique([guildId, name])
     @@index([guildId])
 }
+
+model Container {
+  id          String   @id @default(cuid())
+  guildId     String
+  channelId   String?
+  messageId   String?
+  authorId    String
+  name        String
+  accentColor Int?
+  blocks      Json     @default("[]")
+  isSaved     Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([guildId, authorId])
+}

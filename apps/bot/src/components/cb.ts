@@ -7,24 +7,35 @@ import {
     ActionRowBuilder,
     MessageFlags,
     StringSelectMenuBuilder,
-    StringSelectMenuOptionBuilder
+    ComponentEmojiResolvable
 } from "discord.js";
 import { getEmoji } from '#utils';
 
 export default commandModule({
     type: CommandType.Button,
     async execute(ctx, { params, deps: { prisma } }) {
-        await ctx.deferUpdate();
-
         if (params === 'no') {
-            await ctx.update({
+            return await ctx.update({
                 content: 'Cancelled',
                 embeds: [],
                 components: []
             })
         }
+        await ctx.deferUpdate();
+
+
         const [guildId, channelId, containerName] = params!.split('/');
         const [text, separator, gallery, section] = await Promise.all([getEmoji('text'), getEmoji('separator'), getEmoji('gallery'), getEmoji('section')]);
+
+        const draft = await prisma.container.create({
+            data: {
+                guildId,
+                channelId: channelId === "null" ? null : channelId,
+                authorId: ctx.user.id,
+                name: containerName,
+                blocks: [],
+            },
+        });
 
         const editableContainer = new ContainerBuilder()
             .addSeparatorComponents((separator) => {
@@ -34,31 +45,36 @@ export default commandModule({
                 return textDisplay.setContent("-# This message was sent by admin of this server, not by Gatekeeper bot.");
             });
 
+        const addChoices: Array<{ emoji: ComponentEmojiResolvable; name: string }> = [
+            { emoji: text, name: "Text" },
+            { emoji: section, name: "Section" },
+            { emoji: gallery, name: "Gallery" },
+            { emoji: separator, name: "Separator" },
+            { emoji: "🎨", name: "Color" },
+        ];
+
+
         const components = [
             editableContainer,
             new ActionRowBuilder<StringSelectMenuBuilder>({
-                components: [
-                    new StringSelectMenuBuilder({
-                        custom_id: `eb/${containerName}`,
-                        max_values: 1,
-                        options: [`${text}|Text`, `${section}|Section`, `${gallery}|Gallery`, `${separator}|Separator`, `🎨|Color`].map(choice => {
-                            const [emoji, name] = choice.split('|');
-                            return {
-                                label: name,
-                                value: name.toLowerCase(),
-                                description: `Add ${name.toLowerCase()}`,
-                                emoji: { name: emoji }
-                            }
-                        })
-                    })
-                ]
+                components: [new StringSelectMenuBuilder()
+                    .setCustomId(`eb/${draft.id}`)
+                    .setPlaceholder("➕ Add a component or set accent color...")
+                    .setMaxValues(1)
+                    .addOptions(
+                        addChoices.map(({ emoji, name }) => ({
+                            label: name,
+                            value: name.toLowerCase(),
+                            description: name === "Color" ? "Set container accent color" : `Add a ${name.toLowerCase()} component`,
+                            emoji,
+                        }))
+                    )]
             }),
-
             new ActionRowBuilder<ButtonBuilder>({
                 components: [`✅|Send`, `📩|Save`, `❌|Cancel`].map(button => {
                     const [emoji, name] = button.split('|');
                     return new ButtonBuilder({
-                        custom_id: `fb/${name.toLowerCase().toString()}`,
+                        custom_id: `fb/${draft.id}/${name.toLowerCase().toString()}`,
                         style: emoji === '✅' ? ButtonStyle.Success : ButtonStyle.Danger,
                         label: name.toString(),
                         emoji: emoji.toString()
@@ -67,7 +83,7 @@ export default commandModule({
             })
         ];
 
-        await ctx.update({
+        await ctx.editReply({
             embeds: [],
             flags: MessageFlags.IsComponentsV2,
             components

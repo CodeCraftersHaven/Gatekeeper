@@ -401,3 +401,43 @@ export class ContainerBuilder extends AbstractContainerBuilder {
         }
     }
 }
+
+export type ContainerBlock =
+    | {
+        id: string;
+        type: "text";
+        content: string;
+    }
+    | {
+        id: string;
+        type: "separator";
+        divider: boolean;
+        spacing: "small" | "large";
+    }
+    | {
+        id: string;
+        type: "section";
+        texts: string[]; // Discord allows 1 to 3 TextDisplay components inside a Section
+        accessory?:
+        | {
+            type: "thumbnail";
+            url: string;
+            description?: string;
+            spoiler?: boolean;
+        }
+        | {
+            type: "button";
+            label: string;
+            url: string; // Link buttons work cleanly without needing custom handlers
+            style: "link";
+        };
+    }
+    | {
+        id: string;
+        type: "gallery";
+        items: Array<{
+            url: string;
+            description?: string;
+            spoiler?: boolean;
+        }>; // Discord allows 1 to 10 items per MediaGallery
+    };

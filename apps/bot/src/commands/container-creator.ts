@@ -45,8 +45,8 @@ export default commandModule({
         const member = ctx.member as GuildMember;
         const isGuildCommand = guild !== null;
         const targetGuildId = isGuildCommand ? guild.id : options.getString("guild-id");
-        const targetChannelId = isGuildCommand ? ctx.channel?.id : options.getString("channel-id");
-
+        const targetChannelId = options.getString("channel-id") ?? (isGuildCommand ? ctx.channel?.id : null);
+        
         if (!targetGuildId) {
             return ctx.reply({
                 content:
