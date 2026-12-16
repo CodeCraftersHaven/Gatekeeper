@@ -1,6 +1,7 @@
 import { commandModule, CommandType } from "@sern/handler";
 import {
     ActionRowBuilder,
+    ApplicationCommandOptionType,
     ContainerBuilder,
     GuildMember,
     MessageFlags,
@@ -17,15 +18,45 @@ export default commandModule({
     plugins: [
         publishConfig({
             defaultMemberPermissions: PermissionFlagsBits.Administrator,
-            contexts: [IntegrationContextType.GUILD, IntegrationContextType.BOT_DM],
+            contexts: [IntegrationContextType.GUILD, IntegrationContextType.BOT_DM, IntegrationContextType.PRIVATE_CHANNEL],
             integrationTypes: ["Guild", "User"],
         }),
     ],
     options: [
         {
-            name: "guild-id",
-            description: "The ID of the guild whose containers you want to manage (required in DMs).",
-            type: 3,
+            name: "guild",
+            description: "The guild where the container will be created.",
+            type: ApplicationCommandOptionType.String,
+            autocomplete: true,
+            command: {
+                onEvent: [],
+                execute: async (ctx) => {
+                    const { options, client } = ctx;
+                    const focusedOption = options.getFocused(true);
+                    const userId = ctx.user.id;
+
+                    if (focusedOption.name === "guild") {
+                        const guilds = await client.guilds.fetch();
+                        const search = focusedOption.value.toLowerCase();
+                        const candidates = guilds.filter((guild) => guild.name.toLowerCase().includes(search));
+                        const choices: Array<{ name: string; value: string }> = [];
+                        const candidateGuilds = [...candidates.values()];
+                        for (let index = 0; index < candidateGuilds.length && choices.length < 25; index += 10) {
+                            const batch = await Promise.all(candidateGuilds.slice(index, index + 10).map(async (guild) => {
+                                const fullGuild = await client.guilds.fetch(guild.id).catch(() => null);
+                                const member = fullGuild
+                                    ? await fullGuild.members.fetch({ user: userId, force: true, cache: false }).catch(() => null)
+                                    : null;
+                                return member?.permissions.has(PermissionFlagsBits.Administrator)
+                                    ? { name: guild.name, value: guild.id }
+                                    : null;
+                            }));
+                            choices.push(...batch.filter((choice): choice is { name: string; value: string } => choice !== null));
+                        }
+                        return ctx.respond(choices.slice(0, 25));
+                    }
+                },
+            },
             required: false,
         },
     ],
@@ -33,7 +64,7 @@ export default commandModule({
         const { options, guild, user } = ctx;
         const member = ctx.member as GuildMember | null;
         const isGuildCommand = guild !== null;
-        const targetGuildId = options.getString("guild-id") ?? (isGuildCommand ? guild.id : null);
+        const targetGuildId = options.getString("guild") ?? (isGuildCommand ? guild.id : null);
 
         if (!targetGuildId) {
             return ctx.reply({
@@ -63,7 +94,6 @@ export default commandModule({
             }
         }
 
-        // Fetch containers that were either saved or already sent to a channel
         const containers = await prisma.container.findMany({
             where: {
                 guildId: targetGuildId,
@@ -107,7 +137,7 @@ export default commandModule({
                     label: c.name.slice(0, 100),
                     value: c.id,
                     description: c.messageId
-                        ? `Edit live message in #${c.channelId}`
+                        ? `Edit live message in #${c.name}`
                         : "Open saved template in builder",
                     emoji: c.messageId ? "📨" : "📩",
                 }))

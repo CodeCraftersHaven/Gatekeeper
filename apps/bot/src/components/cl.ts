@@ -30,7 +30,6 @@ export default commandModule({
 
         await ctx.deferUpdate();
 
-        // Transfer active editor ownership to the admin who opened it so eb/mb/fb allow edits
         const activeDraft =
             container.authorId === ctx.user.id
                 ? container

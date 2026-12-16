@@ -41,7 +41,7 @@ export default commandModule({
     plugins: [
         publishConfig({
             defaultMemberPermissions: PermissionFlagsBits.Administrator,
-            contexts: [IntegrationContextType.GUILD, IntegrationContextType.BOT_DM],
+            contexts: [IntegrationContextType.GUILD, IntegrationContextType.BOT_DM, IntegrationContextType.PRIVATE_CHANNEL],
             integrationTypes: ["Guild", "User"],
         }),
     ],
@@ -78,8 +78,8 @@ export default commandModule({
                                     ? await fullGuild.members.fetch({ user: userId, force: true, cache: false }).catch(() => null)
                                     : null;
                                 return member?.permissions.has(PermissionFlagsBits.Administrator)
-                                    ? { name: guild.icon + " " + guild.name, value: guild.id }
-                                    : { name: "No Guilds In Common", value: "no_guilds" };
+                                    ? { name: guild.name, value: guild.id }
+                                    : null;
                             }));
                             choices.push(...batch.filter((choice): choice is { name: string; value: string } => choice !== null));
                         }
