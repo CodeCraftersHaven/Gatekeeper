@@ -1,5 +1,5 @@
 import { eventModule, EventType, Service } from "@sern/handler";
-import { ActivityType, Events } from "discord.js";
+import { Events } from "discord.js";
 import { channelUpdater } from "#utils";
 
 export default eventModule({
@@ -30,7 +30,7 @@ export default eventModule({
             create: { gID: guild.id, userCount, botCount, allCount, unverifiedCount },
           });
           const stats = await prisma.serverStats.findUnique({ where: { gID: guild.id } });
-          if (stats?.allCountChan && stats.userCountChan && stats.botCountChan) await channelUpdater(guild);
+          if (stats && stats.allCountChan && stats.userCountChan && stats.botCountChan) await channelUpdater(guild);
         } catch (error) {
           console.error(`Failed to sync member count for ${guild.name} (${guild.id})`, error);
         }
@@ -44,18 +44,24 @@ export default eventModule({
     const serverCount = client.guilds.cache.size;
     const userCount = client.guilds.cache.reduce((acc, guild) => acc + guild.memberCount, 0);
     const channelCount = client.channels.cache.size;
+    const shardId = client.shard ? client.shard.ids[0] : 0;
+    const totalShards = client.shard?.count ?? 1;
 
     console.log(`
 ╔${divider}╗
     GATEKEEPER  •  SYSTEM ONLINE
   • Bot Tag       : ${client.user.tag}
   • Serving       : ${serverCount} guild(s) | ${userCount.toLocaleString()} members
+  • Shards        : ${totalShards} shard(s)
   • Channels      : ${channelCount} tracked
   • Latency       : ${client.ws.ping}ms
   • Node Version  : ${process.version}
 ╚${divider}╝
         `.trim());
 
-    client.user.setPresence({ status: "online", activities: [{ name: "Custom Status", type: ActivityType.Custom, state: `🛡️ Guarding ${serverCount} servers` }] });
+
+    if (shardId === 0) {
+      console.log(`[Shard #${shardId}] Primary shard initialized background workers.`);
+    }
   }
 });
