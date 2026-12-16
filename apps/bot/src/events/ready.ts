@@ -1,5 +1,5 @@
 import { eventModule, EventType, Service } from "@sern/handler";
-import { Events } from "discord.js";
+import { ActivityType, Events } from "discord.js";
 import { channelUpdater } from "#utils";
 
 export default eventModule({
@@ -56,6 +56,6 @@ export default eventModule({
 ╚${divider}╝
         `.trim());
 
-    client.user.setActivity("over the palace", { type: 3 });
+    client.user.setPresence({ status: "online", activities: [{ name: "Custom Status", type: ActivityType.Custom, state: `🛡️ Guarding ${serverCount} servers` }] });
   }
 });
