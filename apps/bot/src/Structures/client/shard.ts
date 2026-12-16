@@ -79,4 +79,11 @@ process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 
 await manager.spawn({ timeout: 60_000 });
+initialSpawnComplete = true;
+
+await manager.broadcastEval(async (c) => {
+    const gk = c as Gatekeeper;
+    gk.clusterReady = true;
+    await gk.updatePresence?.();
+});
 console.log(`[Manager] All ${manager.totalShards} shard(s) spawned successfully.`);

@@ -3,11 +3,14 @@
   "version": "1.0.0",
   "description": "Multifunctional Discord bot.",
   "type": "module",
-  "main": "dist/Structures/client/index.js",
+  "main": "dist/Structures/client/shard.js",
   "scripts": {
     "build": "rm -rf ./dist && sern build",
     "tsc:watch": "rm -rf ./dist && tsc -w",
-    "dev": "node ./dist/Structures/client/index.js"
+    "start": "node ./dist/Structures/client/shard.js",
+    "start:single": "node ./dist/Structures/client/index.js",
+    "dev": "node ./dist/Structures/client/shard.js",
+    "dev:single": "node ./dist/Structures/client/index.js"
   },
   "keywords": [
     "typescript",
