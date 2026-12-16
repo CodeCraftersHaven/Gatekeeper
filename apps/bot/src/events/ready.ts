@@ -1,5 +1,5 @@
 import { eventModule, EventType, Service } from "@sern/handler";
-import { ActivityType, Events } from "discord.js";
+import { ActivityType, Events, PresenceUpdateStatus } from "discord.js";
 import { channelUpdater } from "#utils";
 import type { Gatekeeper } from "#Gatekeeper";
 
@@ -13,7 +13,7 @@ export default eventModule({
     const shardId = client.shard ? client.shard.ids[0] : 0;
     const totalShards = client.shard?.count ?? 1;
 
-    const updatePresence = async () => {
+    client.updatePresence = async () => {
       if (!client.clusterReady) return;
       try {
         const totalServers = client.shard
@@ -24,7 +24,7 @@ export default eventModule({
           : client.guilds.cache.size;
 
         client.user?.setPresence({
-          status: "online",
+          status: PresenceUpdateStatus.Online,
           activities: [
             {
               name: "Custom Status",
@@ -38,10 +38,11 @@ export default eventModule({
       }
     };
 
-    if (!client.shard) {
+    if (!client.shard || client.clusterReady) {
       client.clusterReady = true;
-      await client.updatePresence?.();
+      await client.updatePresence();
     }
+
     setInterval(() => void client.updatePresence?.(), 60 * 1000);
 
     let isSyncing = false;
