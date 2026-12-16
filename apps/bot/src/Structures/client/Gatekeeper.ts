@@ -1,6 +1,9 @@
 import { Client, GatewayIntentBits, Partials } from 'discord.js';
 
 export class Gatekeeper extends Client {
+  public readonly shardId: number;
+  public readonly totalShards: number;
+
   constructor() {
     super({
       intents: [
@@ -29,12 +32,15 @@ export class Gatekeeper extends Client {
         parse: ['everyone', 'roles', 'users']
       }
     });
-    this.login();
+
+    this.shardId = this.shard?.ids[0] ?? 0;
+    this.totalShards = this.shard?.count ?? 1;
+
     process.on('unhandledRejection', err => {
-      return console.error('Unhandled Rejection:', err);
+      console.error(`[Shard #${this.shardId}] Unhandled Rejection:`, err);
     });
     process.on('uncaughtException', err => {
-      return console.error('Uncaught Exception:', err);
+      console.error(`[Shard #${this.shardId}] Uncaught Exception:`, err);
     });
   }
 }

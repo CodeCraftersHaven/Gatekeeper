@@ -19,3 +19,5 @@ export * from './poll.js';
 export * from './sticky.js'
 export * from './dailies.js';
 export * from './containerRenderer.js';
+export * from './shardRenderer.js';
+export * from './sharding.js';

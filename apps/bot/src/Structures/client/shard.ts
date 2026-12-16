@@ -1,0 +1,71 @@
+import { env } from '#utils'
+import { ShardingManager, Shard } from 'discord.js';
+import { fileURLToPath } from 'node:url';
+
+const token = env.DISCORD_TOKEN;
+if (!token) {
+    console.error('[ShardingManager] Missing DISCORD_TOKEN in environment.');
+    process.exit(1);
+}
+
+const isTs = import.meta.url.endsWith('.ts');
+const botFile = fileURLToPath(
+    new URL(isTs ? './index.ts' : './index.js', import.meta.url)
+);
+
+const manager = new ShardingManager(botFile, {
+    totalShards: 'auto',
+    shardList: 'auto',
+    mode: 'process',
+    respawn: true,
+    token,
+    execArgv: process.execArgv,
+});
+
+manager.on('shardCreate', (shard: Shard) => {
+    console.log(`[Manager] Launched Shard #${shard.id}`);
+
+    shard.on('ready', () => {
+        console.log(`[Shard #${shard.id}] Ready and connected to Discord Gateway.`);
+    });
+
+    shard.on('disconnect', () => {
+        console.warn(`[Shard #${shard.id}] Disconnected from Gateway.`);
+    });
+
+    shard.on('reconnecting', () => {
+        console.warn(`[Shard #${shard.id}] Reconnecting to Gateway...`);
+    });
+
+    shard.on('death', proc => {
+        const exitCode = 'exitCode' in proc ? proc.exitCode : 'unknown';
+        console.error(`[Shard #${shard.id}] Process died (exit code: ${exitCode}). Respawning...`);
+    });
+
+    shard.on('error', error => {
+        console.error(`[Shard #${shard.id}] Encountered error:`, error);
+    });
+});
+
+let isShuttingDown = false;
+async function shutdown(signal: string) {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+
+    console.log(`\n[Manager] Received ${signal}. Gracefully shutting down all shards...`);
+    for (const [id, shard] of manager.shards) {
+        try {
+            shard.kill();
+            console.log(`[Manager] Terminated Shard #${id}`);
+        } catch (err) {
+            console.error(`[Manager] Error killing Shard #${id}:`, err);
+        }
+    }
+    process.exit(0);
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+await manager.spawn({ timeout: 60_000 });
+console.log(`[Manager] All ${manager.totalShards} shard(s) spawned successfully.`);

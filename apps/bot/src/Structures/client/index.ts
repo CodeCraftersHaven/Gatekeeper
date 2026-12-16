@@ -4,14 +4,30 @@ import { makeDependencies, Sern } from '@sern/handler';
 import { logger, TaskLogger, prisma, Sticky } from '#utils';
 import { Publisher } from '@sern/publisher';
 
+const client = new Gatekeeper();
 
 await makeDependencies(({ add, swap }) => {
-  add('@sern/client', new Gatekeeper());
+  add('@sern/client', client);
   swap('@sern/logger', logger);
   add('prisma', prisma);
   add('publisher', deps => new Publisher(deps['@sern/modules'], deps['@sern/emitter'], deps['@sern/logger']));
-  add('sticky', deps => new Sticky(deps))
+  add('sticky', deps => new Sticky(deps));
   add('task-logger', new TaskLogger());
 });
 
 Sern.init(config);
+
+await client.login();
+
+let shuttingDown = false;
+const cleanupShard = async () => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  await prisma.$disconnect().catch(() => null);
+  await client.destroy();
+  process.exit(0);
+};
+
+process.on('SIGINT', cleanupShard);
+process.on('SIGTERM', cleanupShard);
