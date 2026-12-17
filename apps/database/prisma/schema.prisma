@@ -165,22 +165,50 @@ model Member {
 }
 
 model Guild {
-    gID                      String  @id @unique
+    gID                      String          @id @unique
     gName                    String
-    announcementsChannelId   String  @default("")
-    rolesChannelId           String  @default("")
-    modC                     String  @default("")
-    gamingChannelId          String  @default("")
-    taskLogsChannelId        String  @default("")
-    nonVerifiedRoleId        String  @default("")
-    verifiedRole             String  @default("")
-    reactionMessageId        String  @default("")
-    verificationMode         String  @default("reaction")
-    verificationPasswordHash String  @default("")
-    verificationButtonLabel  String  @default("Verify with password")
-    leaveEnabled             Boolean @default(false)
-    leaveChannelId           String  @default("")
-    introC                   String  @default("")
+    announcementsChannelId   String          @default("")
+    rolesChannelId           String          @default("")
+    modC                     String          @default("")
+    gamingChannelId          String          @default("")
+    taskLogsChannelId        String          @default("")
+    nonVerifiedRoleId        String          @default("")
+    verifiedRole             String          @default("")
+    reactionMessageId        String          @default("")
+    verificationMode         String          @default("reaction")
+    verificationPasswordHash String          @default("")
+    verificationButtonLabel  String          @default("Verify with password")
+    leaveEnabled             Boolean         @default(false)
+    leaveChannelId           String          @default("")
+    introC                   String          @default("")
+    liveAlertChannelId       String?
+    streamAccounts           StreamAccount[]
+}
+
+enum StreamPlatform {
+    TWITCH
+    YOUTUBE
+    TIKTOK
+    FACEBOOK
+    KICK
+}
+
+model StreamAccount {
+    id           String         @id @default(cuid())
+    gID          String
+    userId       String
+    platform     StreamPlatform
+    handle       String
+    isLive       Boolean        @default(false)
+    lastStreamId String?
+    createdAt    DateTime       @default(now())
+    updatedAt    DateTime       @updatedAt
+
+    guild Guild @relation(fields: [gID], references: [gID], onDelete: Cascade)
+
+    @@unique([gID, userId, platform, handle])
+    @@index([gID])
+    @@index([platform])
 }
 
 model ServerStats {
@@ -431,17 +459,31 @@ model ContainerTemplate {
 }
 
 model Container {
-  id          String   @id @default(cuid())
-  guildId     String
-  channelId   String?
-  messageId   String?
-  authorId    String
-  name        String
-  accentColor Int?
-  blocks      Json     @default("[]")
-  isSaved     Boolean  @default(false)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+    id          String   @id @default(cuid())
+    guildId     String
+    channelId   String?
+    messageId   String?
+    authorId    String
+    name        String
+    accentColor Int?
+    blocks      Json     @default("[]")
+    isSaved     Boolean  @default(false)
+    createdAt   DateTime @default(now())
+    updatedAt   DateTime @updatedAt
 
-  @@index([guildId, authorId])
+    @@index([guildId, authorId])
+}
+
+model TwitchNotification {
+    id           String   @id @default(cuid())
+    gID          String
+    userId       String // Discord user ID linked to this Twitch channel
+    channelId    String // Discord channel ID to post alerts in
+    twitchLogin  String // Lowercase Twitch username (e.g. "shroud")
+    isLive       Boolean  @default(false)
+    lastStreamId String? // Prevents duplicate pings for the same stream
+    createdAt    DateTime @default(now())
+
+    @@unique([gID, twitchLogin])
+    @@index([gID])
 }

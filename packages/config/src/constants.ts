@@ -12,6 +12,8 @@ export const CONFIG_KEYS = [
     'DASH_PORT',
     'OWNER_IDS',
     'DEFAULT_PREFIX',
+    'TWITCH_CLIENT_ID',
+    'TWITCH_CLIENT_SECRET',
 ] as const;
 
 export type ConfigKey = (typeof CONFIG_KEYS)[number];

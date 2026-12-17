@@ -26,6 +26,7 @@ const channelFieldLabels: Record<string, string> = {
   leaveC: "Leave messages",
   introC: "Introductions",
   announcementsChannelId: "Announcements",
+  liveAlertChannelId: "Live notifications",
   birthdayAnnounceChan: "Birthday announcements",
   birthdayLogChannelId: "Birthday logs",
   taskLogsChannelId: "Task logs",
@@ -139,6 +140,7 @@ export default async function guildRoutes(fastify: FastifyInstance) {
             economyBankImageUrl: economy?.bankImageUrl ?? "",
             leaveC: guild?.leaveChannelId ?? "",
             leaveEnabled: guild?.leaveEnabled ?? false,
+            liveAlertChannelId: guild?.liveAlertChannelId ?? "",
             levelEnabled: levelSettings?.enabled ?? false,
             levelChannel: levelSettings?.channel ?? "",
             levelFirstReward: levelSettings?.firstReward ?? 1200,
@@ -232,7 +234,7 @@ export default async function guildRoutes(fastify: FastifyInstance) {
     async (request, reply) => {
       const { guildId } = request.params;
       const editableFields = [
-        "announcementsChannelId", "rolesChannelId", "modC", "birthdayAnnounceChan",
+        "announcementsChannelId", "liveAlertChannelId", "rolesChannelId", "modC", "birthdayAnnounceChan",
         "birthdayEnabled",
         "countingChannel", "countingEnabled",
         "levelEnabled", "levelChannel", "levelFirstReward", "levelSecondReward", "levelThirdReward", "levelParticipantReward",
@@ -265,6 +267,7 @@ export default async function guildRoutes(fastify: FastifyInstance) {
           leaveC: previousGuild?.leaveChannelId ?? "",
           introC: previousGuild?.introC ?? "",
           announcementsChannelId: previousGuild?.announcementsChannelId ?? "",
+          liveAlertChannelId: previousGuild?.liveAlertChannelId ?? "",
           birthdayAnnounceChan: previousBirthday?.settings.announceChannelId ?? "",
           birthdayLogChannelId: previousBirthday?.settings.logChannelId ?? "",
           taskLogsChannelId: previousGuild?.taskLogsChannelId ?? "",
@@ -538,7 +541,7 @@ export default async function guildRoutes(fastify: FastifyInstance) {
             await transaction.economySettings.deleteMany({ where: { gID: guildId } });
           }
           if (system === "community") {
-            await transaction.guild.update({ where: { gID: guildId }, data: { announcementsChannelId: "", rolesChannelId: "", modC: "", gamingChannelId: "", taskLogsChannelId: "", introC: "" } });
+            await transaction.guild.update({ where: { gID: guildId }, data: { announcementsChannelId: "", liveAlertChannelId: "", rolesChannelId: "", modC: "", gamingChannelId: "", taskLogsChannelId: "", introC: "" } });
           }
         });
         return { deleted: true, system };

@@ -141,6 +141,7 @@ export interface GuildSettings {
     gID: string;
     gName: string;
     announcementsChannelId: string;
+    liveAlertChannelId: string;
     rolesChannelId: string;
     modC: string;
     birthdayAnnounceChan: string;

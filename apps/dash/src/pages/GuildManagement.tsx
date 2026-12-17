@@ -36,6 +36,7 @@ const channelFields: Array<{ key: keyof GuildSettings; label: string; descriptio
     { key: "introC", label: "Introductions", description: "Channel referenced by welcome messages." },
     { key: "rolesChannelId", label: "Roles", description: "Channel for role selection and role updates." },
     { key: "announcementsChannelId", label: "Announcements", description: "Primary community announcements channel." },
+    { key: "liveAlertChannelId", label: "Live notifications", description: "Where live stream announcements are posted." },
     { key: "birthdayAnnounceChan", label: "Birthday announcements", description: "Where Gatekeeper announces birthdays." },
     { key: "birthdayLogChannelId", label: "Birthday logs", description: "Where birthday lists and checks are posted." },
     { key: "taskLogsChannelId", label: "Task logs", description: "Where scheduled task activity is recorded." },
@@ -59,7 +60,7 @@ const systemGroups = {
     community: {
         label: "Community channels",
         description: "Connect Gatekeeper to the channels used by community features.",
-        fields: ["introC", "announcementsChannelId", "taskLogsChannelId", "gamingChannelId", "modC", "leaveC"] as Array<keyof GuildSettings>,
+        fields: ["introC", "announcementsChannelId", "liveAlertChannelId", "taskLogsChannelId", "gamingChannelId", "modC", "leaveC"] as Array<keyof GuildSettings>,
     },
     counting: {
         label: "Counting",
