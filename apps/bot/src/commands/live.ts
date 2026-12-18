@@ -1,4 +1,4 @@
-import { commandModule, CommandType, Service } from "@sern/handler";
+import { commandModule, CommandType } from "@sern/handler";
 import { StreamPlatform } from "@prisma/client";
 import {
     ApplicationCommandOptionType,

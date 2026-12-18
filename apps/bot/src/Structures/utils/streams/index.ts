@@ -1,5 +1,5 @@
 import { StreamPlatform } from "@prisma/client";
-import { kickProvider, twitchProvider, youtubeProvider } from "./providers";
+import { kickProvider, twitchProvider, youtubeProvider } from "./providers/index.js";
 
 export interface LiveStreamInfo {
     streamId: string;

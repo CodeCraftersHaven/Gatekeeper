@@ -1,6 +1,6 @@
 import { StreamPlatform } from "@prisma/client";
 import type { LiveStreamInfo, StreamProvider } from "../index.js";
-import { fetchYouTubeLiveStreams, normalizeYouTubeHandle } from "../helpers";
+import { fetchYouTubeLiveStreams, normalizeYouTubeHandle } from "../helpers/index.js";
 
 export const youtubeProvider: StreamProvider = {
   platform: StreamPlatform.YOUTUBE,

@@ -1,6 +1,6 @@
 import { StreamPlatform } from "@prisma/client";
 import type { LiveStreamInfo, StreamProvider } from "../index.js";
-import { fetchLiveStreams, normalizeTwitchLogin } from "../helpers";
+import { fetchLiveStreams, normalizeTwitchLogin } from "../helpers/index.js";
 
 export const twitchProvider: StreamProvider = {
     platform: StreamPlatform.TWITCH,

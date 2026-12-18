@@ -1,6 +1,6 @@
 import { StreamPlatform } from "@prisma/client";
 import type { LiveStreamInfo, StreamProvider } from "../index.js";
-import { fetchKickLiveStreams, normalizeKickSlug } from "../helpers";
+import { fetchKickLiveStreams, normalizeKickSlug } from "../helpers/index.js";
 
 export const kickProvider: StreamProvider = {
   platform: StreamPlatform.KICK,
