@@ -5,8 +5,8 @@ export default commandModule({
     type: CommandType.Button,
     name: 'welcome-wave',
     description: 'Sends a sticker to the user who joined the server.',
-    async execute(i, t) {
+    async execute(i, { params: p }) {
         await i.deferUpdate();
-        await sticker(i as unknown as Parameters<typeof sticker>[0], t.params!);
+        await sticker(i as unknown as Parameters<typeof sticker>[0], p!);
     }
 })

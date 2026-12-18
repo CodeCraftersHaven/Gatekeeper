@@ -5,10 +5,9 @@ import { EmbedBuilder, type GuildMember, TextInputBuilder, TextInputStyle, type 
 export default commandModule({
   type: CommandType.Button,
   plugins: [],
-  execute: async (button, { deps, params }) => {
+  execute: async (button, { deps: { "@sern/client": c, prisma: p }, params }) => {
     const memberId = button.message.embeds[0].footer!.text;
     const member = (await button.guild?.members.fetch())?.get(memberId)!;
-    const [c, p] = [deps['@sern/client'], deps['prisma']];
     const guild = await p.guild.findFirst({
       where: {
         gID: button.guildId!
@@ -17,7 +16,7 @@ export default commandModule({
     const welcomeSettings = await p.welcomeSettings.findUnique({
       where: {
         gID: button.guildId!
-      }, 
+      },
       select: {
         channelId: true,
         enabled: true
