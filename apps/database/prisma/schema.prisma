@@ -6,7 +6,6 @@ generator client {
     provider = "prisma-client-js"
 }
 
-//Reaction Roles
 model ReactionRole {
     id          String              @id
     gID         String
@@ -36,7 +35,6 @@ model SystemSetupPanel {
     @@unique([gID, system])
 }
 
-// Economy
 model MoneyUser {
     id       String        @id
     username String
@@ -229,7 +227,6 @@ model ServerStats {
     categoryId          String @default("")
 }
 
-// Birthday System
 model BirthdayEntry {
     userID        String                 @id
     date          String
@@ -265,7 +262,6 @@ model BirthdaySubscription {
     @@id([userID, gID])
 }
 
-// Counting System
 model Counter {
     gID           String         @id @unique
     channel       String
@@ -285,7 +281,6 @@ model CountingUser {
     counterId String?
 }
 
-// Welcome System
 model WelcomeSettings {
     gID                  String  @id @unique
     enabled              Boolean @default(false)
@@ -319,12 +314,10 @@ model BotWelcomeMessages {
     messagesArray String[]
 }
 
-//Task System
 model TaskMessages {
     messageId String @id @unique
 }
 
-// Leveling System
 model LevelSettings {
     gID               String  @id @unique
     enabled           Boolean @default(false)
@@ -358,7 +351,6 @@ model LevelWeeklyReward {
     @@unique([serverId, weekKey, userId])
 }
 
-//Custom Application System
 model CustomAppSettings {
     gID                  String      @id @unique
     enabled              Boolean     @default(false)
@@ -444,7 +436,6 @@ model IgnoredDailyTypes {
     id   String    @id
 }
 
-// Container System
 model ContainerTemplate {
     id        String   @id @default(cuid())
     guildId   String
@@ -472,18 +463,4 @@ model Container {
     updatedAt   DateTime @updatedAt
 
     @@index([guildId, authorId])
-}
-
-model TwitchNotification {
-    id           String   @id @default(cuid())
-    gID          String
-    userId       String // Discord user ID linked to this Twitch channel
-    channelId    String // Discord channel ID to post alerts in
-    twitchLogin  String // Lowercase Twitch username (e.g. "shroud")
-    isLive       Boolean  @default(false)
-    lastStreamId String? // Prevents duplicate pings for the same stream
-    createdAt    DateTime @default(now())
-
-    @@unique([gID, twitchLogin])
-    @@index([gID])
 }
