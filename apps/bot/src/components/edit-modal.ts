@@ -15,6 +15,7 @@ function isValidHttpUrl(value: string): boolean {
 
 export default commandModule({
     type: CommandType.Modal,
+    name: "em",
     async execute(ctx, { params, deps: { prisma } }) {
         const [draftId, type, editBlockId] = params!.split("/");
 
@@ -130,7 +131,6 @@ export default commandModule({
             }
         }
 
-        // Acknowledge the modal by updating the original builder message!
         if (ctx.isFromMessage()) {
             await ctx.deferUpdate();
         }

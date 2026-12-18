@@ -4,6 +4,7 @@ import { buildShardsPayload } from "#utils";
 
 export default commandModule({
     type: CommandType.Button,
+    name: "sp",
     async execute(ctx, { params }) {
         const [ownerId, pageStr] = params!.split("/");
 

@@ -13,6 +13,7 @@ import { buildEditorPayload, buildFinalContainer } from "#utils";
 
 export default commandModule({
     type: CommandType.Button,
+    name: "mba",
     async execute(ctx, { params, deps: { prisma } }) {
         const [draftId, blockId, action] = params!.split("/");
 

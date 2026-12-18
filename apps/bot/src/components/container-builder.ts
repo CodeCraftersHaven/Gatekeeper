@@ -13,7 +13,16 @@ import { getEmoji } from '#utils';
 
 export default commandModule({
     type: CommandType.Button,
-    async execute(ctx, { params, deps: { prisma } }) {
+    name: "cb",
+    async execute(ctx, { params, deps: { prisma: { container } } }) {
+        const i_uid = ctx.message.interactionMetadata?.user.id;
+        if (ctx.user.id !== i_uid) {
+            return ctx.reply({
+                content: "❌ You are not the author of this container.",
+                flags: MessageFlags.Ephemeral,
+            });
+        }
+
         if (params === 'no') {
             return await ctx.update({
                 content: 'Cancelled',
@@ -27,7 +36,7 @@ export default commandModule({
         const [guildId, channelId, containerName] = params!.split('/');
         const [text, separator, gallery, section] = await Promise.all([getEmoji('text'), getEmoji('separator'), getEmoji('gallery'), getEmoji('section')]);
 
-        const draft = await prisma.container.create({
+        const draft = await container.create({
             data: {
                 guildId,
                 channelId: channelId === "null" ? null : channelId,
@@ -52,7 +61,6 @@ export default commandModule({
             { emoji: separator, name: "Separator" },
             { emoji: "🎨", name: "Color" },
         ];
-
 
         const components = [
             editableContainer,

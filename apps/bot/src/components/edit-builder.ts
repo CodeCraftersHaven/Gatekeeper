@@ -12,6 +12,7 @@ import { buildEditorPayload } from "#utils";
 
 export default commandModule({
     type: CommandType.StringSelect,
+    name: "eb",
     async execute(ctx, { params, deps: { prisma } }) {
         const draftId = params!;
         const choice = ctx.values[0];
@@ -31,7 +32,6 @@ export default commandModule({
             });
         }
 
-        // Separator doesn't need a modal—add it immediately and refresh the preview!
         if (choice === "separator") {
             await ctx.deferUpdate();
 
@@ -51,7 +51,6 @@ export default commandModule({
             return ctx.editReply(await buildEditorPayload(updated));
         }
 
-        // For Text, Section, Gallery, and Color -> build the matching Modal
         const modal = new ModalBuilder().setCustomId(`em/${draft.id}/${choice}`);
 
         switch (choice) {

@@ -10,6 +10,7 @@ import { buildFinalContainer } from "#utils";
 
 export default commandModule({
     type: CommandType.StringSelect,
+    name: "mb",
     async execute(ctx, { params, deps: { prisma } }) {
         const draftId = params!;
         const blockId = ctx.values[0];

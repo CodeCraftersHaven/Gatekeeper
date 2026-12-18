@@ -4,6 +4,7 @@ import { buildEditorPayload } from "#utils";
 
 export default commandModule({
     type: CommandType.StringSelect,
+    name: "cl",
     async execute(ctx, { params, deps: { prisma } }) {
         const guildId = params!;
         const containerId = ctx.values[0]!;

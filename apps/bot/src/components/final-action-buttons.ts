@@ -16,6 +16,7 @@ function statusContainer(message: string, color: number): ContainerBuilder {
 
 export default commandModule({
     type: CommandType.Button,
+    name: "fb",
     async execute(ctx, { params, deps: { prisma } }) {
         const [draftId, action] = params!.split("/");
 
