@@ -14,6 +14,8 @@ export const CONFIG_KEYS = [
     'DEFAULT_PREFIX',
     'TWITCH_CLIENT_ID',
     'TWITCH_CLIENT_SECRET',
+    'KICK_CLIENT_ID',
+    'KICK_CLIENT_SECRET',
 ] as const;
 
 export type ConfigKey = (typeof CONFIG_KEYS)[number];

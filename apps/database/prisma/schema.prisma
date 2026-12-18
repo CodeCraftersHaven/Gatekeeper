@@ -186,8 +186,6 @@ model Guild {
 enum StreamPlatform {
     TWITCH
     YOUTUBE
-    TIKTOK
-    FACEBOOK
     KICK
 }
 
@@ -463,4 +461,83 @@ model Container {
     updatedAt   DateTime @updatedAt
 
     @@index([guildId, authorId])
+}
+
+enum KickPostMode {
+  BOT
+  USER
+}
+
+model KickChannel {
+  id                String       @id @default(cuid())
+  broadcasterUserId Int          @unique
+  slug              String       @unique
+  displayName       String?
+  accessToken       String
+  refreshToken      String
+  tokenExpiresAt    DateTime
+  scopes            String[]     @default([])
+  botEnabled        Boolean      @default(true)
+  commandPrefix     String       @default("!")
+  postMode          KickPostMode @default(BOT)
+  guildId           String?
+  linkedByUserId    String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  subscriptions     KickEventSubscription[]
+  commands          KickCommand[]
+
+  @@index([guildId])
+  @@index([tokenExpiresAt])
+}
+
+model KickOAuthState {
+  id           String   @id @default(cuid())
+  state        String   @unique
+  codeVerifier String
+  guildId      String?
+  userId       String?
+  redirectTo   String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
+model KickEventSubscription {
+  id             String      @id @default(cuid())
+  channelId      String
+  subscriptionId String      @unique
+  eventType      String
+  version        Int         @default(1)
+  createdAt      DateTime    @default(now())
+
+  channel        KickChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, eventType])
+}
+
+model KickWebhookDelivery {
+  messageId  String   @id
+  eventType  String
+  receivedAt DateTime @default(now())
+
+  @@index([receivedAt])
+}
+
+model KickCommand {
+  id          String      @id @default(cuid())
+  channelId   String
+  trigger     String
+  response    String
+  enabled     Boolean     @default(true)
+  modOnly     Boolean     @default(false)
+  cooldownSec Int         @default(5)
+  usageCount  Int         @default(0)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  channel     KickChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, trigger])
 }
