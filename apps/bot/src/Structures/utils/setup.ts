@@ -136,7 +136,7 @@ const systemDefinitions: Record<SetupSystem, SystemDefinition> = {
     community: {
         enable: async () => { },
         disable: async (prisma, guildId) => {
-            await prisma.guild.updateMany({ where: { gID: guildId }, data: { introC: '', announcementsChannelId: '', taskLogsChannelId: '', gamingChannelId: '', modC: '', leaveChannelId: '', leaveEnabled: false } });
+            await prisma.guild.updateMany({ where: { gID: guildId }, data: { introC: '', announcementsChannelId: '', taskLogsChannelId: '', gamingChannelId: '', modC: '', leaveChannelId: '', liveAlertChannelId: '', leaveEnabled: false } });
         },
     },
     counting: {
@@ -562,12 +562,13 @@ export async function buildSetupContainer(system: SetupSystem, guildId: string, 
         const fields = [
             { key: 'introC', label: 'Introductions', channelId: guild?.introC ?? '', types: introChannelTypes },
             { key: 'announcementsChannelId', label: 'Announcements', channelId: guild?.announcementsChannelId ?? '', types: textChannelTypes },
+            { key: 'liveAlertChannelId', label: 'Live notifications', channelId: guild?.liveAlertChannelId ?? '', types: textChannelTypes },
             { key: 'taskLogsChannelId', label: 'Task logs', channelId: guild?.taskLogsChannelId ?? '', types: textChannelTypes },
             { key: 'gamingChannelId', label: 'Gaming', channelId: guild?.gamingChannelId ?? '', types: textChannelTypes },
             { key: 'modC', label: 'Moderation', channelId: guild?.modC ?? '', types: textChannelTypes },
             { key: 'leaveChannelId', label: 'Leave messages', channelId: guild?.leaveChannelId ?? '', types: textChannelTypes },
         ];
-        container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`## Community channels\nConfigure the same shared channel assignments used by the dashboard.\n\n${fields.map(field => `${field.label}: **${field.channelId ? `<#${field.channelId}>` : 'Not configured'}**`).join('\n')}`));
+        container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`## Community channels\nConfigure the same shared channel assignments used by the dashboard, including where live notifications are posted.\n\n${fields.map(field => `${field.label}: **${field.channelId ? `<#${field.channelId}>` : 'Not configured'}**`).join('\n')}`));
         for (const field of fields) {
             container.addActionRowComponents(new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
                 new ChannelSelectMenuBuilder()
@@ -886,7 +887,7 @@ export async function handleSetupInteraction(interaction: SetupInteraction, deps
     }
     if (interaction.isChannelSelectMenu() && interaction.customId.startsWith('setup-community/')) {
         const field = interaction.customId.split('/')[1];
-        const allowedFields = ['introC', 'announcementsChannelId', 'taskLogsChannelId', 'gamingChannelId', 'modC', 'leaveChannelId'] as const;
+        const allowedFields = ['introC', 'announcementsChannelId', 'liveAlertChannelId', 'taskLogsChannelId', 'gamingChannelId', 'modC', 'leaveChannelId'] as const;
         if (!allowedFields.includes(field as typeof allowedFields[number])) return;
         const channelId = interaction.values[0] ?? '';
         const data = field === 'leaveChannelId'
