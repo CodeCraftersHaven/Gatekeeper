@@ -10,10 +10,13 @@ services:
         API_BASE_URL: ${API_BASE_URL}
         DISCORD_REDIRECT_URI: ${DISCORD_REDIRECT_URI}
     restart: always
+    depends_on:
+      - kick
     env_file:
       - .env
     environment:
       NODE_ENV: production
+      KICK_WORKER_URL: ${KICK_WORKER_URL:-http://kick:4010}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -60,6 +63,39 @@ services:
       NODE_ENV: production
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    networks:
+      - db-net
+
+  kick:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: kick
+    container_name: gatekeeper-kick
+    restart: always
+    command: npm run start -w @gatekeeper/kick
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      KICK_WORKER_PORT: "4010"
+      KICK_WORKER_HOST: "0.0.0.0"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    expose:
+      - "4010"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4010/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - db-net
 

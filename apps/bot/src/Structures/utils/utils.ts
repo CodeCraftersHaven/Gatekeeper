@@ -41,8 +41,7 @@ export function getRandomMessage(names: string[]): string {
     '🎊 Another year, another adventure! Happy Birthday to the wonderful {names}!',
     '🥂 Cheers to {names} on their birthday! Wishing you all the best today and always!',
     "🎁 Surprise! It's a birthday bonanza for {names}! Hope it's the best one yet!",
-    '🌈 Happy Birthday to the one and only {names}! Your awesomeness deserves a celebration!'
-  ];
+    '🎶 Sing it loud! Happy Birthday, {names}! May your day be as fabulous as you are!'];
   const randomIndex = Math.floor(Math.random() * birthdayMessages.length);
   let message = birthdayMessages[randomIndex];
 

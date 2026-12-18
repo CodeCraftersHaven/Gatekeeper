@@ -16,6 +16,8 @@ export const CONFIG_KEYS = [
     'TWITCH_CLIENT_SECRET',
     'KICK_CLIENT_ID',
     'KICK_CLIENT_SECRET',
+    'KICK_REDIRECT_URI',
+    'KICK_BOT_USER_ID',
 ] as const;
 
 export type ConfigKey = (typeof CONFIG_KEYS)[number];

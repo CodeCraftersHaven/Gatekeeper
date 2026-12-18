@@ -11,7 +11,6 @@ ENV API_BASE_URL=${API_BASE_URL}
 ENV DISCORD_REDIRECT_URI=${DISCORD_REDIRECT_URI}
 ENV VITE_API_BASE_URL=${API_BASE_URL}
 
-# Build deps for native modules (e.g. node-canvas via node-gyp)
 RUN apk add --no-cache \
   python3 \
   make \
@@ -23,11 +22,8 @@ RUN apk add --no-cache \
   giflib-dev \
   librsvg-dev
 
-# Copy root config and all package manifests
 COPY . .
 
-# Install all dependencies (force native modules like canvas to build from source
-# against the musl/Alpine dev libs above, instead of downloading glibc prebuilds)
 ENV npm_config_build_from_source=true
 RUN npm ci --include=dev
 
@@ -57,3 +53,11 @@ WORKDIR /app
 COPY --from=builder /app/apps/dash/dist /app/dist
 RUN npm install -g serve
 CMD ["serve", "-s", "/app/dist", "-l", "9500"]
+
+# --- Kick Production Stage ---
+FROM node:22-alpine AS kick
+WORKDIR /app
+RUN apk add --no-cache tini
+COPY --from=builder /app /app
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["npm", "run", "start", "-w", "@gatekeeper/kick"]
