@@ -552,3 +552,9 @@ model KickCommand {
 
   @@unique([channelId, trigger])
 }
+
+model Cooldowns {
+  id      String   @id @default(cuid())
+  expires DateTime
+  count   Int
+}

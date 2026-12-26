@@ -1,5 +1,5 @@
 import type { CoreDependencies } from '@sern/handler';
-import { TaskLogger, Sparky, PrismaClient, Sticky } from '#utils';
+import { Cooldowns, TaskLogger, Sparky, PrismaClient, Sticky } from '#utils';
 import { Gatekeeper } from '#Gatekeeper';
 import { Publisher } from '@sern/publisher';
 
@@ -11,6 +11,7 @@ declare global {
     'publisher': Publisher;
     'sticky': Sticky;
     'task-logger': TaskLogger;
+    'cooldowns': Cooldowns;
   }
 }
 

@@ -283,3 +283,28 @@ export const ApplicationCommandOptionType = {
 
 export type ApplicationCommandOptionType =
   (typeof ApplicationCommandOptionType)[keyof typeof ApplicationCommandOptionType];
+
+export interface InternalCooldownConfig {
+  cooldownType: CooldownTypes;
+  duration: number | [number, 's' | 'm' | 'd' | 'h'];
+  userId: string;
+  actionId: string;
+  guildId?: string;
+  channelId?: string;
+}
+
+export enum CooldownTypes {
+  perUser = 'perUser',
+  perUserPerGuild = 'perUserPerGuild',
+  perGuild = 'perGuild',
+  global = 'global',
+  perChannel = 'perChannel',
+  perUserPerChannel = 'perUserPerChannel'
+}
+
+export const cooldownDurations = {
+  s: 1,
+  m: 60,
+  h: 60 * 60,
+  d: 60 * 60 * 24
+};
