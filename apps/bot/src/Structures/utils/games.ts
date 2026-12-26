@@ -146,7 +146,6 @@ async function buildGameHubPage(
   const embed = new EmbedBuilder()
     .setColor(pages[page].color)
     .setTitle(`${pages[page].title} · ${viewer.username}`)
-    .setImage('attachment://gatekeeper-arcade.png');
 
   if (notice) embed.setDescription(notice);
 
@@ -258,25 +257,9 @@ async function buildGameHubPage(
     );
   }
 
-  const canvas = await new InfoCardBuilder({
-    backgroundColor: {
-      background: '#0b1020',
-      waves: `#${pages[page].color.toString(16).padStart(6, '0')}`,
-    },
-    mainText: {
-      content: notice ? `${pages[page].title.toUpperCase()} · ${notice}` : pages[page].title.toUpperCase(),
-      color: '#f8fafc',
-      font: 'Arial',
-      size: 40,
-      weight: '800',
-    },
-  }).build();
-
   return {
     embeds: [embed],
     components: gameHubButtons(viewer.userId, page),
-    attachments: [],
-    files: [new AttachmentBuilder(canvas.toBuffer('image/png'), { name: 'gatekeeper-arcade.png' })],
   };
 
   return { embeds: [embed], components: gameHubButtons(viewer.userId, page) };
