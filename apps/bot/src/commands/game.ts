@@ -1,7 +1,7 @@
 import { commandModule, CommandType } from '@sern/handler';
 import { publishConfig, IntegrationContextType } from '#plugins';
 import { ApplicationCommandOptionType } from 'discord.js';
-import { awardItem, checkCooldown, createGameHub, crops, economyLabels, economyResponse, ensureItemDefinitions, ensureWallet, farmButtons, farmEmbed, farmId, farmSeedChoices, getActiveEconomyBoost, inventoryId, isPlayableGame, randomItem, recipes, sessionId } from '#utils';
+import { awardItem, CooldownTypes, createGameHub, crops, economyLabels, economyResponse, ensureItemDefinitions, ensureWallet, farmButtons, farmEmbed, farmId, farmSeedChoices, getActiveEconomyBoost, inventoryId, isPlayableGame, randomItem, recipes, sessionId } from '#utils';
 
 export default commandModule({
     type: CommandType.Slash,
@@ -138,8 +138,17 @@ export default commandModule({
         }
 
         if (subcommand === 'scavenger-hunt' || subcommand === 'fishing') {
-            const wait = checkCooldown(userId, serverId, subcommand);
-            if (wait) return ctx.reply(economyResponse(`You need a little more time. Try again in ${wait}s.`, 'Activity cooldown'));
+            const cooldown = await deps.cooldowns.start({
+                cooldownType: CooldownTypes.perUserPerGuild,
+                duration: 60,
+                userId,
+                guildId: serverId,
+                actionId: `economy_${subcommand}`,
+            });
+            if (cooldown !== true) {
+                const message = typeof cooldown === 'string' ? cooldown : cooldown.reply;
+                return ctx.reply(economyResponse(message, 'Activity cooldown'));
+            }
             const pool = definitions.filter(definition => definition.game === subcommand);
             const item = randomItem(pool);
             const quantity = Math.max(1, Math.floor(Math.random() * 2 * multiplier) + 1);

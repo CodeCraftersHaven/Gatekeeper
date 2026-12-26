@@ -16,7 +16,7 @@ export default eventModule({
             return handleFarmInteraction(interaction, Service('prisma'));
         }
         if (interaction.isButton() && interaction.customId.startsWith('gamehub:')) {
-            return handleGameHubInteraction(interaction, Service('prisma'));
+            return handleGameHubInteraction(interaction, Service('prisma'), Service('cooldowns'));
         }
         if (interaction.isButton() && interaction.customId.startsWith('wallet-')) {
             return handleWalletInteraction(interaction, Service('prisma'));

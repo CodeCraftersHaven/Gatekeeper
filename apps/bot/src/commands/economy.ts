@@ -1,8 +1,8 @@
 import { commandModule, CommandType } from '@sern/handler';
-import { ApplicationCommandOptionType, ContainerBuilder, MessageFlags, PermissionFlagsBits, PermissionsBitField, SeparatorBuilder, TextDisplayBuilder } from 'discord.js';
+import { ApplicationCommandOptionType, ContainerBuilder, MessageFlags, SeparatorBuilder, TextDisplayBuilder } from 'discord.js';
 import { publishConfig, IntegrationContextType } from '#plugins';
 import { buildWalletContainer } from '../Structures/utils/wallet.js';
-import { categoryLabel, depositWalletToBank, economyLabels, economyReply, economyResponse, ensureItemDefinitions, getActiveEconomyBoost, inventoryId, isAdministrator, isItemManagement, isRecipeKey, itemCatalogContainer, itemDefinitionId, itemEmoji, marketPrice, recipeChoices, recipes, } from '#utils';
+import { categoryLabel, depositWalletToBank, economyLabels, economyReply, economyResponse, ensureItemDefinitions, getActiveEconomyBoost, inventoryId, isAdministrator, isItemManagement, isRecipeKey, itemCatalogContainer, itemDefinitionId, itemEmoji, marketPrice, recipeChoices, recipes } from '#utils';
 
 class MissingCraftIngredientsError extends Error {}
 

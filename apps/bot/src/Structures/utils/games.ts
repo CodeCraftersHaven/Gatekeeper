@@ -1,7 +1,5 @@
-import { InfoCardBuilder } from '@gatekeeper/canvas';
 import {
   ActionRowBuilder,
-  AttachmentBuilder,
   ButtonBuilder,
   ButtonInteraction,
   ButtonStyle,
@@ -9,9 +7,9 @@ import {
   MessageFlags,
 } from 'discord.js';
 import type { PrismaClient } from '@prisma/client';
+import { CooldownTypes } from './utils.js';
 import {
   awardItem,
-  checkCooldown,
   crops,
   economyLabels,
   ensureItemDefinitions,
@@ -530,7 +528,8 @@ async function startHeist(prisma: PrismaClient, viewer: GameHubViewer) {
 
 export async function handleGameHubInteraction(
   interaction: ButtonInteraction,
-  prisma: PrismaClient
+  prisma: PrismaClient,
+  cooldowns: Dependencies['cooldowns']
 ) {
   const [prefix, ownerId, action] = interaction.customId.split(':');
   if (
@@ -564,10 +563,17 @@ export async function handleGameHubInteraction(
   } else if (action === 'hunt' || action === 'fish') {
     page = 'adventure';
     const activity = action === 'hunt' ? 'scavenger-hunt' : 'fishing';
-    const wait = checkCooldown(ownerId, interaction.guildId, activity);
-    if (wait) {
+    const cooldown = await cooldowns.start({
+      cooldownType: CooldownTypes.perUserPerGuild,
+      duration: 60,
+      userId: ownerId,
+      guildId: interaction.guildId,
+      actionId: `economy_${activity}`,
+    });
+    if (cooldown !== true) {
+      const message = typeof cooldown === 'string' ? cooldown : cooldown.reply;
       return void (await interaction.reply({
-        content: `Take a breather. You can try again in **${wait}s**.`,
+        content: message,
         flags: MessageFlags.Ephemeral,
       }));
     }

@@ -197,9 +197,6 @@ export const blackMarketValues = new Map<string, number>([
     ...itemPools.fishing,
 ].map(({ item, value }) => [item, value] as const));
 
-export const cooldowns = new Map<string, number>();
-export const cooldownMs = 60_000;
-
 export const crops = new Map([
     ['Wheat Seed', { crop: 'Wheat', minutes: 2 }],
     ['Carrot Seed', { crop: 'Carrot', minutes: 3 }],
@@ -249,15 +246,6 @@ export async function awardItem(prisma: PrismaClient, userId: string, serverId: 
         update: { quantity: { increment: quantity } },
         create: { id: inventoryId(userId, serverId, item), userId, serverId, item, quantity },
     });
-}
-
-export function checkCooldown(userId: string, serverId: string, game: string) {
-    const key = `${userId}:${serverId}:${game}`;
-    const lastPlayed = cooldowns.get(key) ?? 0;
-    const remaining = cooldownMs - (Date.now() - lastPlayed);
-    if (remaining > 0) return Math.ceil(remaining / 1000);
-    cooldowns.set(key, Date.now());
-    return 0;
 }
 
 export function farmId(userId: string, serverId: string) {
