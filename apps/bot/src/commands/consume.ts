@@ -1,6 +1,6 @@
 import { commandModule, CommandType } from '@sern/handler';
-import { ApplicationCommandOptionType, MessageFlags } from 'discord.js';
-import { economyResponse, IntegrationContextType, inventoryId, isRecipeBoostKey, recipeBoostChoices, recipeBoosts } from '#utils';
+import { ApplicationCommandOptionType } from 'discord.js';
+import { economyResponse, getGamingChannelError, IntegrationContextType, inventoryId, isRecipeBoostKey, recipeBoostChoices, recipeBoosts } from '#utils';
 import { publishConfig } from '#plugins';
 
 export default commandModule({
@@ -16,11 +16,13 @@ export default commandModule({
     }],
     async execute(ctx, { deps }) {
         if (!ctx.inGuild || !ctx.guildId) {
-            return ctx.reply({ content: 'This command can only be used in a server.', flags: MessageFlags.Ephemeral });
+            return ctx.reply(economyResponse('This command can only be used in a server.', 'Economy unavailable'));
         }
 
         const userId = ctx.user.id;
         const serverId = ctx.guildId;
+        const gamingChannelError = await getGamingChannelError(deps.prisma, serverId, ctx.channelId);
+        if (gamingChannelError) return ctx.reply(economyResponse(gamingChannelError, 'Gaming channel required'));
         const recipeKey = ctx.options.getString('recipe', true);
         if (!isRecipeBoostKey(recipeKey)) {
             return ctx.reply(economyResponse('That meal cannot be consumed for a boost.', 'Meal unavailable'));

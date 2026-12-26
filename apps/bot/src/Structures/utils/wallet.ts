@@ -1,6 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonInteraction, ButtonStyle, ContainerBuilder, MessageFlags, SeparatorBuilder, TextDisplayBuilder } from 'discord.js';
 import type { PrismaClient } from '@prisma/client';
-import { getActiveEconomyBoost, inventoryId } from './economy.js';
+import { getActiveEconomyBoost, getGamingChannelError, inventoryId } from './economy.js';
 
 type WalletViewer = { userId: string; username: string; serverId: string };
 
@@ -51,8 +51,17 @@ export async function buildWalletContainer(prisma: PrismaClient, viewer: WalletV
 
 export async function handleWalletInteraction(interaction: ButtonInteraction, prisma: PrismaClient) {
     const [action, userId] = interaction.customId.split('/');
-    if (action !== 'wallet-collect' || userId !== interaction.user.id || !interaction.guildId) return false;
+    if (action !== 'wallet-collect') return false;
+    if (!userId) return false;
+    if (userId !== interaction.user.id) {
+        return void await interaction.reply({ content: 'This economy profile belongs to another player.' });
+    }
+    if (!interaction.guildId) {
+        return void await interaction.reply({ content: 'This economy profile can only be used in its server.' });
+    }
     const serverId = interaction.guildId;
+    const channelError = await getGamingChannelError(prisma, serverId, interaction.channelId);
+    if (channelError) return void await interaction.reply({ content: channelError });
     const [plot, craft] = await Promise.all([
         prisma.economyFarmPlot.findUnique({ where: { userId_serverId: { userId, serverId } } }),
         prisma.economyCraftJob.findUnique({ where: { userId_serverId: { userId, serverId } } }),
@@ -61,7 +70,7 @@ export async function handleWalletInteraction(interaction: ButtonInteraction, pr
     const readyPlot = plot && plot.readyAt.getTime() <= now ? plot : null;
     const readyCraft = craft && craft.readyAt.getTime() <= now ? craft : null;
     if (!readyPlot && !readyCraft) {
-        return void await interaction.reply({ content: 'Nothing is ready to collect.', flags: MessageFlags.Ephemeral });
+        return void await interaction.reply({ content: 'Nothing is ready to collect.' });
     }
 
     await prisma.$transaction(async transaction => {
@@ -83,5 +92,5 @@ export async function handleWalletInteraction(interaction: ButtonInteraction, pr
             });
         }
     });
-    return void await interaction.update({ components: [await buildWalletContainer(prisma, { userId, username: interaction.user.username, serverId })], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
+    return void await interaction.update({ components: [await buildWalletContainer(prisma, { userId, username: interaction.user.username, serverId })], flags: Number(MessageFlags.IsComponentsV2) });
 }

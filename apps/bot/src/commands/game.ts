@@ -1,7 +1,7 @@
 import { commandModule, CommandType } from '@sern/handler';
 import { publishConfig, IntegrationContextType } from '#plugins';
 import { ApplicationCommandOptionType } from 'discord.js';
-import { awardItem, CooldownTypes, createGameHub, crops, economyLabels, economyResponse, ensureItemDefinitions, ensureWallet, farmButtons, farmEmbed, farmId, farmSeedChoices, getActiveEconomyBoost, inventoryId, isPlayableGame, randomItem, recipes, sessionId } from '#utils';
+import { awardItem, CooldownTypes, createGameHub, crops, economyLabels, economyResponse, ensureItemDefinitions, ensureWallet, farmButtons, farmEmbed, farmId, farmSeedChoices, getActiveEconomyBoost, getGamingChannelError, inventoryId, isPlayableGame, randomItem, recipes, sessionId } from '#utils';
 
 export default commandModule({
     type: CommandType.Slash,
@@ -43,13 +43,11 @@ export default commandModule({
         const prisma = deps.prisma;
         const userId = ctx.user.id;
         const serverId = ctx.guildId;
+        const gamingChannelError = await getGamingChannelError(prisma, serverId, ctx.channelId);
+        if (gamingChannelError) return ctx.reply(economyResponse(gamingChannelError, 'Gaming channel required'));
         const { currencyName, bankName } = await economyLabels(deps.prisma, serverId);
         const nickname = ctx.member && 'nickname' in ctx.member ? ctx.member.nickname : null;
         const subcommand = ctx.options.getSubcommand(true);
-        const guild = await prisma.guild.findUnique({ where: { gID: serverId }, select: { gamingChannelId: true } });
-        if (guild?.gamingChannelId && ctx.channelId !== guild.gamingChannelId) {
-            return ctx.reply(economyResponse(`You can only use game commands in <#${guild.gamingChannelId}>.`, 'Wrong channel'));
-        }
         if (subcommand === 'hub') {
             return ctx.reply(await createGameHub(prisma, { userId, serverId, username: ctx.user.username, nickname }));
         }

@@ -4,7 +4,6 @@ import {
   ButtonInteraction,
   ButtonStyle,
   EmbedBuilder,
-  MessageFlags,
 } from 'discord.js';
 import type { PrismaClient } from '@prisma/client';
 import { CooldownTypes } from './utils.js';
@@ -16,6 +15,7 @@ import {
   ensureWallet,
   farmId,
   getActiveEconomyBoost,
+  getGamingChannelError,
   inventoryId,
   itemEmoji,
   randomItem,
@@ -280,7 +280,6 @@ export async function createGameHub(prisma: PrismaClient, viewer: GameHubViewer)
   );
   return {
     ...panel,
-    flags: Number(MessageFlags.Ephemeral),
   };
 }
 
@@ -535,11 +534,17 @@ export async function handleGameHubInteraction(
   if (
     prefix !== 'gamehub' ||
     !ownerId ||
-    !action ||
-    ownerId !== interaction.user.id ||
-    !interaction.guildId
+    !action
   )
     return false;
+  if (ownerId !== interaction.user.id) {
+    return void (await interaction.reply({ content: 'This game panel belongs to another player.' }));
+  }
+  if (!interaction.guildId) {
+    return void (await interaction.reply({ content: 'This game panel can only be used in its server.' }));
+  }
+  const channelError = await getGamingChannelError(prisma, interaction.guildId, interaction.channelId);
+  if (channelError) return void (await interaction.reply({ content: channelError }));
 
   const viewer: GameHubViewer = {
     userId: ownerId,
@@ -574,7 +579,6 @@ export async function handleGameHubInteraction(
       const message = typeof cooldown === 'string' ? cooldown : cooldown.reply;
       return void (await interaction.reply({
         content: message,
-        flags: MessageFlags.Ephemeral,
       }));
     }
     const definitions = await ensureItemDefinitions(prisma, interaction.guildId);
@@ -582,7 +586,6 @@ export async function handleGameHubInteraction(
     if (!item) {
       return void (await interaction.reply({
         content: 'This activity has no rewards configured yet.',
-        flags: MessageFlags.Ephemeral,
       }));
     }
     const boost = await getActiveEconomyBoost(prisma, ownerId, interaction.guildId);

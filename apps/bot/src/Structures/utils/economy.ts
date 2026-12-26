@@ -42,6 +42,20 @@ export function inventoryId(userId: string, serverId: string, item: string) {
     return `${userId}-${serverId}-${item.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-')}`;
 }
 
+export async function getGamingChannelError(prisma: PrismaClient, serverId: string, channelId: string | null) {
+    const guild = await prisma.guild.findUnique({
+        where: { gID: serverId },
+        select: { gamingChannelId: true },
+    });
+    if (!guild?.gamingChannelId) {
+        return 'A server administrator must configure the Gaming channel before using game or economy commands.';
+    }
+    if (channelId !== guild.gamingChannelId) {
+        return `Game and economy commands can only be used in <#${guild.gamingChannelId}>.`;
+    }
+    return null;
+}
+
 export function itemDefinitionId(serverId: string, item: string) {
     return `${serverId}-${item.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-')}`;
 }
@@ -122,7 +136,7 @@ export function economyTable(title: string, headers: string[], rows: string[][])
 export function economyReply(title: string, headers: string[], rows: string[][]) {
     return {
         components: [economyTable(title, headers, rows)],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+        flags: Number(MessageFlags.IsComponentsV2),
     };
 }
 
@@ -163,8 +177,72 @@ export function economyResponse(content: string, title = 'Economy') {
             .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${title}`))
             .addSeparatorComponents(new SeparatorBuilder())
             .addTextDisplayComponents(new TextDisplayBuilder().setContent(content))],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+        flags: Number(MessageFlags.IsComponentsV2),
     };
+}
+
+export function craftStatusResponse(userId: string, jobId: string, content: string, title: string, disabled: boolean) {
+    const response = economyResponse(content, title);
+    response.components[0].addActionRowComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+            new ButtonBuilder()
+                .setCustomId(`craft-collect:${userId}:${jobId}`)
+                .setLabel('Collect meal')
+                .setStyle(ButtonStyle.Success)
+                .setDisabled(disabled),
+        ),
+    );
+    return response;
+}
+
+export async function handleCraftCollectInteraction(interaction: ButtonInteraction, prisma: PrismaClient) {
+    const [action, userId, jobId] = interaction.customId.split(':');
+    if (action !== 'craft-collect') return false;
+    if (userId !== interaction.user.id) {
+        return void await interaction.reply({ content: 'This meal is not yours to collect.' });
+    }
+    if (!interaction.guildId) {
+        return void await interaction.reply({ content: 'This meal can only be collected in its server.' });
+    }
+    const serverId = interaction.guildId;
+    const channelError = await getGamingChannelError(prisma, serverId, interaction.channelId);
+    if (channelError) return void await interaction.reply({ content: channelError });
+    const job = await prisma.economyCraftJob.findUnique({
+        where: { userId_serverId: { userId, serverId } },
+    });
+    if (!job || job.id !== jobId) {
+        return void await interaction.reply({ content: 'There is no meal waiting to be collected.' });
+    }
+
+    const now = new Date();
+    if (job.readyAt > now) {
+        return void await interaction.reply({
+            content: `Your **${job.output}** is still being prepared. It will be ready <t:${Math.floor(job.readyAt.getTime() / 1000)}:R>.`,
+        });
+    }
+
+    const collected = await prisma.$transaction(async transaction => {
+        const claimed = await transaction.economyCraftJob.deleteMany({
+            where: { id: job.id, readyAt: { lte: now } },
+        });
+        if (!claimed.count) return false;
+        await transaction.economyWarehouseItem.upsert({
+            where: { userId_serverId_item: { userId, serverId, item: job.output } },
+            update: { quantity: { increment: job.quantity } },
+            create: {
+                id: inventoryId(userId, serverId, job.output),
+                userId,
+                serverId,
+                item: job.output,
+                quantity: job.quantity,
+            },
+        });
+        return true;
+    });
+    if (!collected) {
+        return void await interaction.reply({ content: 'That meal was already collected.' });
+    }
+    return void await interaction.update(economyResponse(`Collected **${job.quantity}x ${job.output}** into your warehouse.`, 'Meal collected'));
 }
 
 export function gameResponse(content: string, title = 'Game') {
@@ -284,8 +362,16 @@ export function farmEmbed(title: string, description: string) {
 
 export async function handleFarmInteraction(interaction: ButtonInteraction, prisma: PrismaClient) {
     const [action, userId] = interaction.customId.split('/');
-    if (!userId || userId !== interaction.user.id || !interaction.guildId) return false;
+    if (!userId) return false;
+    if (userId !== interaction.user.id) {
+        return void await interaction.reply({ content: 'This farm panel belongs to another player.' });
+    }
+    if (!interaction.guildId) {
+        return void await interaction.reply({ content: 'This farm panel can only be used in its server.' });
+    }
     const serverId = interaction.guildId;
+    const channelError = await getGamingChannelError(prisma, serverId, interaction.channelId);
+    if (channelError) return void await interaction.reply({ content: channelError });
     const farm = await prisma.economyFarmPlot.findUnique({ where: { userId_serverId: { userId, serverId } } });
     if (action === 'farm-status') {
         const job = await prisma.economyCraftJob.findUnique({ where: { userId_serverId: { userId, serverId } } });
@@ -306,7 +392,7 @@ export async function handleFarmInteraction(interaction: ButtonInteraction, pris
         const existingJob = await prisma.economyCraftJob.findUnique({ where: { userId_serverId: { userId, serverId } } });
         if (existingJob) return void await interaction.reply({ content: existingJob.readyAt.getTime() > Date.now() ? `Your kitchen is making **${existingJob.output}**.` : `Use **Collect bread** to collect ${existingJob.quantity}x ${existingJob.output}.` });
         const ingredients = await prisma.economyItem.findMany({ where: { userId, serverId, item: { in: ['Wheat'] } } });
-        if ((ingredients[0]?.quantity ?? 0) < 2) return void await interaction.reply({ content: 'You need **2x Wheat** to craft bread.', flags: MessageFlags.Ephemeral });
+        if ((ingredients[0]?.quantity ?? 0) < 2) return void await interaction.reply({ content: 'You need **2x Wheat** to craft bread.' });
         const startedAt = new Date();
         const readyAt = new Date(startedAt.getTime() + recipe.minutes * 60_000);
         await prisma.$transaction([

@@ -1,8 +1,8 @@
 import { commandModule, CommandType } from '@sern/handler';
-import { ApplicationCommandOptionType, ContainerBuilder, MessageFlags, SeparatorBuilder, TextDisplayBuilder } from 'discord.js';
+import { ApplicationCommandOptionType, ContainerBuilder, MessageFlags, SeparatorBuilder, TextDisplayBuilder, type Message } from 'discord.js';
 import { publishConfig, IntegrationContextType } from '#plugins';
 import { buildWalletContainer } from '../Structures/utils/wallet.js';
-import { categoryLabel, depositWalletToBank, economyLabels, economyReply, economyResponse, ensureItemDefinitions, getActiveEconomyBoost, inventoryId, isAdministrator, isItemManagement, isRecipeKey, itemCatalogContainer, itemDefinitionId, itemEmoji, marketPrice, recipeChoices, recipes } from '#utils';
+import { categoryLabel, CooldownTypes, craftStatusResponse, depositWalletToBank, economyLabels, economyReply, economyResponse, ensureItemDefinitions, getActiveEconomyBoost, getGamingChannelError, inventoryId, isAdministrator, isItemManagement, isRecipeKey, itemCatalogContainer, itemDefinitionId, itemEmoji, marketPrice, recipeChoices, recipes } from '#utils';
 
 class MissingCraftIngredientsError extends Error {}
 
@@ -236,6 +236,8 @@ export default commandModule({
         const prisma = deps.prisma;
         const userId = ctx.user.id;
         const serverId = ctx.guildId;
+        const gamingChannelError = await getGamingChannelError(prisma, serverId, ctx.channelId);
+        if (gamingChannelError) return ctx.reply(economyResponse(gamingChannelError, 'Gaming channel required'));
         const { currencyName, bankName } = await economyLabels(deps.prisma, serverId);
         const subcommand = ctx.options.getSubcommand(true);
         if (subcommand === 'wallet') {
@@ -249,7 +251,7 @@ export default commandModule({
                     [`${amount} ${currencyName}`, `${profile?.bank ?? 0} ${currencyName}`, `${wallet?.wallet ?? 0} ${currencyName}`],
                 ]));
             }
-            return ctx.reply({ components: [await buildWalletContainer(prisma, { userId, username: ctx.user.username, serverId })], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
+            return ctx.reply({ components: [await buildWalletContainer(prisma, { userId, username: ctx.user.username, serverId })], flags: Number(MessageFlags.IsComponentsV2) });
         }
         if (isItemManagement(subcommand) && !isAdministrator(ctx)) return ctx.reply(economyResponse('Administrator permissions are required for item management.', 'Permission required'));
 
@@ -308,9 +310,43 @@ export default commandModule({
         }
         if (subcommand === 'craft') {
             const activeJob = await prisma.economyCraftJob.findUnique({ where: { userId_serverId: { userId, serverId } } });
+            const scheduleCollectButton = (job: { id: string; output: string; readyAt: Date }, message: Message) => {
+                setTimeout(() => {
+                    void (async () => {
+                        const currentJob = await prisma.economyCraftJob.findUnique({
+                            where: { userId_serverId: { userId, serverId } },
+                        });
+                        if (currentJob?.id !== job.id) return;
+                        const readyResponse = craftStatusResponse(
+                            userId,
+                            job.id,
+                            `**${job.output}** is ready. Collect it into your warehouse.`,
+                            'Meal ready',
+                            false,
+                        );
+                        await message.edit({ components: readyResponse.components });
+                        await prisma.economyCraftJob.updateMany({
+                            where: { id: job.id, completionNotifiedAt: null },
+                            data: { completionNotifiedAt: new Date() },
+                        });
+                    })().catch(error => console.error('[ECONOMY] Failed to enable meal collection button:', error));
+                }, Math.max(0, job.readyAt.getTime() - Date.now()));
+            };
             if (activeJob) {
                 if (activeJob.readyAt.getTime() > Date.now()) {
-                    return ctx.reply(economyResponse(`The kitchen is making **${activeJob.output}**. It will be ready <t:${Math.floor(activeJob.readyAt.getTime() / 1000)}:R>.`, 'Kitchen in progress'));
+                    const response = await ctx.reply(craftStatusResponse(
+                        userId,
+                        activeJob.id,
+                        `The kitchen is making **${activeJob.output}**. It will be ready <t:${Math.floor(activeJob.readyAt.getTime() / 1000)}:R>.`,
+                        'Kitchen in progress',
+                        true,
+                    ));
+                    await prisma.economyCraftJob.update({
+                        where: { id: activeJob.id },
+                        data: { notificationChannelId: response.channelId, notificationMessageId: response.id },
+                    });
+                    scheduleCollectButton(activeJob, response);
+                    return response;
                 }
                 const collected = await prisma.$transaction(async transaction => {
                     const removed = await transaction.economyCraftJob.deleteMany({
@@ -334,8 +370,22 @@ export default commandModule({
             }
             const recipe = recipes[recipeKey];
             const boost = await getActiveEconomyBoost(prisma, userId, serverId);
+            const cooldownSeconds = Math.ceil(recipe.minutes * 60 / (boost?.multiplier ?? 1));
+            const jobId = `${userId}-${serverId}-${Date.now()}`;
+            const cooldownConfig = {
+                cooldownType: CooldownTypes.perUserPerGuild,
+                duration: cooldownSeconds,
+                userId,
+                guildId: serverId,
+                actionId: `economy_craft_${jobId}`,
+            };
+            const cooldown = await deps.cooldowns.start(cooldownConfig);
+            if (cooldown !== true) {
+                const message = typeof cooldown === 'string' ? cooldown : cooldown.reply;
+                return ctx.reply(economyResponse(message, 'Crafting unavailable'));
+            }
             const startedAt = new Date();
-            const readyAt = new Date(startedAt.getTime() + (recipe.minutes * 60_000) / (boost?.multiplier ?? 1));
+            const readyAt = new Date(startedAt.getTime() + cooldownSeconds * 1000);
             try {
                 await prisma.$transaction(async transaction => {
                     for (const [ingredient, required] of Object.entries(recipe.ingredients)) {
@@ -365,7 +415,7 @@ export default commandModule({
                     }
                     await transaction.economyCraftJob.create({
                         data: {
-                            id: `${userId}-${serverId}-${Date.now()}`,
+                            id: jobId,
                             userId,
                             serverId,
                             recipe: recipeKey,
@@ -376,12 +426,25 @@ export default commandModule({
                     });
                 });
             } catch (error) {
+                await deps.cooldowns.cancelCooldown(cooldownConfig);
                 if (error instanceof MissingCraftIngredientsError) {
                     return ctx.reply(economyResponse(`You need more **${error.message}**. Ingredients can come from your inventory or warehouse.`, 'Missing ingredients'));
                 }
                 throw error;
             }
-            return ctx.reply(economyResponse(`Started making **${recipe.label}**. It will be ready <t:${Math.floor(readyAt.getTime() / 1000)}:R>.`, 'Crafting started'));
+            const response = await ctx.reply(craftStatusResponse(
+                userId,
+                jobId,
+                `Started making **${recipe.label}**. It will be ready <t:${Math.floor(readyAt.getTime() / 1000)}:R>.`,
+                'Crafting started',
+                true,
+            ));
+            await prisma.economyCraftJob.update({
+                where: { id: jobId },
+                data: { notificationChannelId: response.channelId, notificationMessageId: response.id },
+            });
+            scheduleCollectButton({ id: jobId, output: recipe.output, readyAt }, response);
+            return response;
         }
         if (subcommand === 'item-add') {
             const item = ctx.options.getString('item', true).trim();
@@ -407,7 +470,7 @@ export default commandModule({
             return ctx.reply(economyReply('Item removed', ['Item', 'Status'], [[definition.item, 'Removed from catalog']]));
         }
         if (subcommand === 'item-list') {
-            return ctx.reply({ components: [itemCatalogContainer(definitions, currencyName)], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
+            return ctx.reply({ components: [itemCatalogContainer(definitions, currencyName)], flags: Number(MessageFlags.IsComponentsV2) });
         }
 
         if (subcommand === 'shop-list') {
@@ -494,7 +557,7 @@ export default commandModule({
         ].join('\n')));
         if (!listings.length) {
             container.addSeparatorComponents(new SeparatorBuilder()).addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🧑‍🤝‍🧑 Player listings\nNo player listings match this filter.'));
-            return ctx.reply({ components: [container], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
+            return ctx.reply({ components: [container], flags: Number(MessageFlags.IsComponentsV2) });
         }
         container.addSeparatorComponents(new SeparatorBuilder()).addTextDisplayComponents(new TextDisplayBuilder().setContent('### 🧑‍🤝‍🧑 Player listings'));
         for (const [category, categoryListings] of categories) {
@@ -503,6 +566,6 @@ export default commandModule({
                 ...categoryListings.map(listing => `🧾 **${listing.item}** • **${listing.quantity}x** • **${listing.priceEach} ${currencyName} each**\nListing: \`${listing.id}\` • Seller: <@${listing.sellerId}>`),
             ].join('\n')));
         }
-        return ctx.reply({ components: [container], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
+        return ctx.reply({ components: [container], flags: Number(MessageFlags.IsComponentsV2) });
     },
 });

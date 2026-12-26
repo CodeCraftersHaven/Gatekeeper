@@ -1,6 +1,6 @@
 import { eventModule, EventType, Service } from '@sern/handler';
 import { Events } from 'discord.js';
-import { handleSetupInteraction, handleFarmInteraction, handleGameHubInteraction, handleWalletInteraction, handlePollInteraction, handleVerificationInteraction, handleVerificationPasswordChange } from '#utils';
+import { handleSetupInteraction, handleCraftCollectInteraction, handleFarmInteraction, handleGameHubInteraction, handleWalletInteraction, handlePollInteraction, handleVerificationInteraction, handleVerificationPasswordChange } from '#utils';
 
 export default eventModule({
     name: Events.InteractionCreate,
@@ -17,6 +17,9 @@ export default eventModule({
         }
         if (interaction.isButton() && interaction.customId.startsWith('gamehub:')) {
             return handleGameHubInteraction(interaction, Service('prisma'), Service('cooldowns'));
+        }
+        if (interaction.isButton() && interaction.customId.startsWith('craft-collect:')) {
+            return handleCraftCollectInteraction(interaction, Service('prisma'));
         }
         if (interaction.isButton() && interaction.customId.startsWith('wallet-')) {
             return handleWalletInteraction(interaction, Service('prisma'));
