@@ -70,7 +70,7 @@ export function startStreamWatcher(client: Client, prisma: PrismaClient) {
                     if (stream.thumbnailUrl) embed.setImage(stream.thumbnailUrl);
                     if (stream.startedAt) embed.setTimestamp(stream.startedAt);
 
-                    const content = `@here <@${entry.userId}> is now live on **${provider.label}**! ${stream.url}`;
+                    const content = `<@${entry.userId}> is now live on **${provider.label}**! ${stream.url}`;
 
                     if (client.shard) {
                         await client.shard.broadcastEval(
@@ -81,7 +81,10 @@ export function startStreamWatcher(client: Client, prisma: PrismaClient) {
                                 await ch.send({
                                     content: payload.content,
                                     embeds: [payload.embed],
-                                    allowedMentions: { parse: ["everyone"] },
+                                    allowedMentions: {
+                                        parse: [],
+                                        repliedUser: false,
+                                    },                                    
                                 });
                             },
                             { context: { channelId, content, embed: embed.toJSON() } }
@@ -92,7 +95,10 @@ export function startStreamWatcher(client: Client, prisma: PrismaClient) {
                             await ch.send({
                                 content,
                                 embeds: [embed],
-                                allowedMentions: { parse: ["everyone"] },
+                                allowedMentions: {
+                                    parse: [],
+                                    repliedUser: false,
+                                },
                             });
                         }
                     }
