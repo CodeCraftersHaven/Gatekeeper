@@ -71,6 +71,17 @@ model EconomyItem {
     @@unique([userId, serverId, item])
 }
 
+model EconomyWarehouseItem {
+    id       String @id
+    userId   String
+    serverId String
+    item     String
+    quantity Int    @default(0)
+
+    @@unique([userId, serverId, item])
+    @@index([userId, serverId])
+}
+
 model EconomyItemDefinition {
     id       String @id
     serverId String

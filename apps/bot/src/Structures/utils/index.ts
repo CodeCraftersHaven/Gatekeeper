@@ -12,6 +12,7 @@ export * from './leveling.js';
 export * from './fonts.js';
 export * from './counting.js';
 export * from './economy.js';
+export * from './games.js';
 export * from './wallet.js';
 export * from './setup.js';
 export * from './verification.js';

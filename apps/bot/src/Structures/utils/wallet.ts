@@ -6,10 +6,11 @@ type WalletViewer = { userId: string; username: string; serverId: string };
 
 export async function buildWalletContainer(prisma: PrismaClient, viewer: WalletViewer) {
     const economy = await prisma.economySettings.findUnique({ where: { gID: viewer.serverId } });
-    const [profile, wallet, inventory, plot, craft, boost] = await Promise.all([
+    const [profile, wallet, inventory, warehouse, plot, craft, boost] = await Promise.all([
         prisma.moneyUser.findUnique({ where: { id: viewer.userId } }),
         prisma.moneyWallet.findUnique({ where: { userId_serverId: { userId: viewer.userId, serverId: viewer.serverId } } }),
         prisma.economyItem.findMany({ where: { userId: viewer.userId, serverId: viewer.serverId, quantity: { gt: 0 } }, orderBy: { item: 'asc' } }),
+        prisma.economyWarehouseItem.findMany({ where: { userId: viewer.userId, serverId: viewer.serverId, quantity: { gt: 0 } }, orderBy: { item: 'asc' }, take: 15 }),
         prisma.economyFarmPlot.findUnique({ where: { userId_serverId: { userId: viewer.userId, serverId: viewer.serverId } } }),
         prisma.economyCraftJob.findUnique({ where: { userId_serverId: { userId: viewer.userId, serverId: viewer.serverId } } }),
         getActiveEconomyBoost(prisma, viewer.userId, viewer.serverId),
@@ -33,6 +34,15 @@ export async function buildWalletContainer(prisma: PrismaClient, viewer: WalletV
         .addTextDisplayComponents(new TextDisplayBuilder().setContent('### Inventory'));
     for (const item of inventory) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`📦 **${item.item}** • Quantity: **${item.quantity}**`));
     if (!inventory.length) container.addTextDisplayComponents(new TextDisplayBuilder().setContent('Inventory is empty.'));
+    container
+        .addSeparatorComponents(new SeparatorBuilder())
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent('### Warehouse'))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(warehouse.length
+            ? warehouse.map(item => `🏚️ **${item.item}** • Quantity: **${item.quantity}**`).join('\n')
+            : 'Warehouse is empty. Use `/economy warehouse-store` to store resources or meals.'));
+    if (warehouse.length === 15) {
+        container.addTextDisplayComponents(new TextDisplayBuilder().setContent('Showing the first 15 item types. Use `/economy warehouse` for the full list.'));
+    }
     container.addSeparatorComponents(new SeparatorBuilder()).addTextDisplayComponents(new TextDisplayBuilder().setContent('### Activities'));
     for (const activity of activities.split('\n')) {
         const separator = activity.indexOf(': ');

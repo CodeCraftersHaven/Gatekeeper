@@ -2,8 +2,9 @@ import { commandModule, CommandType } from '@sern/handler';
 import { ApplicationCommandOptionType, ContainerBuilder, MessageFlags, PermissionFlagsBits, PermissionsBitField, SeparatorBuilder, TextDisplayBuilder } from 'discord.js';
 import { publishConfig, IntegrationContextType } from '#plugins';
 import { buildWalletContainer } from '../Structures/utils/wallet.js';
-import { categoryLabel, economyLabels, economyReply, economyResponse, ensureItemDefinitions, inventoryId, isAdministrator, isItemManagement, itemCatalogContainer, itemDefinitionId, itemEmoji, marketPrice, } from '#utils';
+import { categoryLabel, depositWalletToBank, economyLabels, economyReply, economyResponse, ensureItemDefinitions, getActiveEconomyBoost, inventoryId, isAdministrator, isItemManagement, isRecipeKey, itemCatalogContainer, itemDefinitionId, itemEmoji, marketPrice, recipeChoices, recipes, } from '#utils';
 
+class MissingCraftIngredientsError extends Error {}
 
 
 export default commandModule({
@@ -11,7 +12,79 @@ export default commandModule({
     description: 'Manage your wallet, inventory, and player shop.',
     plugins: [publishConfig({ contexts: [IntegrationContextType.GUILD], integrationTypes: ['Guild'] })],
     options: [
-        { type: ApplicationCommandOptionType.Subcommand, name: 'wallet', description: 'View your bank, wallet, inventory, and activity.' },
+        {
+            type: ApplicationCommandOptionType.Subcommand,
+            name: 'wallet',
+            description: 'View balances, or deposit wallet funds into your bank.',
+            options: [{ type: ApplicationCommandOptionType.Integer, name: 'deposit', description: 'Amount to deposit into your bank (omit to view balances).', required: false, min_value: 1 }],
+        },
+        {
+            type: ApplicationCommandOptionType.Subcommand,
+            name: 'craft',
+            description: 'Craft a meal, or collect a finished recipe from your kitchen.',
+            options: [{ type: ApplicationCommandOptionType.String, name: 'recipe', description: 'Meal to craft (omit to collect a finished meal).', required: false, choices: recipeChoices }],
+        },
+        { type: ApplicationCommandOptionType.Subcommand, name: 'warehouse', description: 'View resources and meals in your warehouse.' },
+        {
+            type: ApplicationCommandOptionType.Subcommand,
+            name: 'warehouse-store',
+            description: 'Move resources or finished meals into your warehouse.',
+            options: [
+                {
+                    type: ApplicationCommandOptionType.String,
+                    name: 'item',
+                    description: 'Item from your inventory.',
+                    required: true,
+                    autocomplete: true,
+                    command: {
+                        onEvent: [],
+                        async execute(ctx, { deps }) {
+                            if (!ctx.inGuild || !ctx.guildId) return ctx.respond([]);
+                            const focused = ctx.options.getFocused().toLowerCase();
+                            const items = await deps.prisma.economyItem.findMany({
+                                where: { userId: ctx.user.id, serverId: ctx.guildId, quantity: { gt: 0 } },
+                                orderBy: { item: 'asc' },
+                            });
+                            await ctx.respond(items
+                                .filter(item => item.item.toLowerCase().includes(focused))
+                                .slice(0, 25)
+                                .map(item => ({ name: `${item.item} (${item.quantity})`, value: item.item })));
+                        },
+                    },
+                },
+                { type: ApplicationCommandOptionType.Integer, name: 'quantity', description: 'How many to store.', required: true, min_value: 1 },
+            ],
+        },
+        {
+            type: ApplicationCommandOptionType.Subcommand,
+            name: 'warehouse-withdraw',
+            description: 'Move resources or finished meals back to your inventory.',
+            options: [
+                {
+                    type: ApplicationCommandOptionType.String,
+                    name: 'item',
+                    description: 'Item from your warehouse.',
+                    required: true,
+                    autocomplete: true,
+                    command: {
+                        onEvent: [],
+                        async execute(ctx, { deps }) {
+                            if (!ctx.inGuild || !ctx.guildId) return ctx.respond([]);
+                            const focused = ctx.options.getFocused().toLowerCase();
+                            const items = await deps.prisma.economyWarehouseItem.findMany({
+                                where: { userId: ctx.user.id, serverId: ctx.guildId, quantity: { gt: 0 } },
+                                orderBy: { item: 'asc' },
+                            });
+                            await ctx.respond(items
+                                .filter(item => item.item.toLowerCase().includes(focused))
+                                .slice(0, 25)
+                                .map(item => ({ name: `${item.item} (${item.quantity})`, value: item.item })));
+                        },
+                    },
+                },
+                { type: ApplicationCommandOptionType.Integer, name: 'quantity', description: 'How many to withdraw.', required: true, min_value: 1 },
+            ],
+        },
         {
             type: ApplicationCommandOptionType.Subcommand,
             name: 'buy-seed',
@@ -163,14 +236,153 @@ export default commandModule({
         const prisma = deps.prisma;
         const userId = ctx.user.id;
         const serverId = ctx.guildId;
-        const { currencyName } = await economyLabels(deps.prisma, serverId);
+        const { currencyName, bankName } = await economyLabels(deps.prisma, serverId);
         const subcommand = ctx.options.getSubcommand(true);
-        if (subcommand === 'wallet') return ctx.reply({ components: [await buildWalletContainer(prisma, { userId, username: ctx.user.username, serverId })], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
+        if (subcommand === 'wallet') {
+            const amount = ctx.options.getInteger('deposit');
+            if (amount !== null) {
+                const deposited = await depositWalletToBank(prisma, userId, serverId, ctx.user.username, amount);
+                if (!deposited) return ctx.reply(economyResponse(`You do not have **${amount} ${currencyName}** available in this server wallet.`, 'Deposit unavailable'));
+                const profile = await prisma.moneyUser.findUnique({ where: { id: userId }, select: { bank: true } });
+                const wallet = await prisma.moneyWallet.findUnique({ where: { userId_serverId: { userId, serverId } }, select: { wallet: true } });
+                return ctx.reply(economyReply(`${bankName} deposit complete`, ['Deposited', `${bankName} balance`, 'Wallet balance'], [
+                    [`${amount} ${currencyName}`, `${profile?.bank ?? 0} ${currencyName}`, `${wallet?.wallet ?? 0} ${currencyName}`],
+                ]));
+            }
+            return ctx.reply({ components: [await buildWalletContainer(prisma, { userId, username: ctx.user.username, serverId })], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
+        }
         if (isItemManagement(subcommand) && !isAdministrator(ctx)) return ctx.reply(economyResponse('Administrator permissions are required for item management.', 'Permission required'));
 
         const definitions = subcommand === 'item-edit' || subcommand === 'item-remove'
             ? await prisma.economyItemDefinition.findMany({ where: { serverId }, orderBy: { item: 'asc' } })
             : await ensureItemDefinitions(prisma, serverId);
+        if (subcommand === 'warehouse') {
+            const storedItems = await prisma.economyWarehouseItem.findMany({
+                where: { userId, serverId, quantity: { gt: 0 } },
+                orderBy: { item: 'asc' },
+            });
+            if (!storedItems.length) return ctx.reply(economyResponse('Your warehouse is empty. Use `/economy warehouse-store` to store resources or finished meals.', 'Warehouse'));
+            const rows = storedItems.map(item => {
+                const category = definitions.find(definition => definition.item === item.item)?.game ?? 'farming';
+                return `${itemEmoji(item.item, category)} **${item.item}** · ${item.quantity}`;
+            });
+            return ctx.reply(economyResponse(rows.join('\n'), 'Warehouse'));
+        }
+        if (subcommand === 'warehouse-store') {
+            const item = ctx.options.getString('item', true);
+            const quantity = ctx.options.getInteger('quantity', true);
+            const stored = await prisma.$transaction(async transaction => {
+                const removed = await transaction.economyItem.updateMany({
+                    where: { userId, serverId, item, quantity: { gte: quantity } },
+                    data: { quantity: { decrement: quantity } },
+                });
+                if (!removed.count) return false;
+                await transaction.economyWarehouseItem.upsert({
+                    where: { userId_serverId_item: { userId, serverId, item } },
+                    update: { quantity: { increment: quantity } },
+                    create: { id: inventoryId(userId, serverId, item), userId, serverId, item, quantity },
+                });
+                return true;
+            });
+            if (!stored) return ctx.reply(economyResponse(`You do not have **${quantity}x ${item}** in your inventory.`, 'Cannot store item'));
+            return ctx.reply(economyResponse(`Stored **${quantity}x ${item}** in your warehouse.`, 'Warehouse updated'));
+        }
+        if (subcommand === 'warehouse-withdraw') {
+            const item = ctx.options.getString('item', true);
+            const quantity = ctx.options.getInteger('quantity', true);
+            const withdrawn = await prisma.$transaction(async transaction => {
+                const removed = await transaction.economyWarehouseItem.updateMany({
+                    where: { userId, serverId, item, quantity: { gte: quantity } },
+                    data: { quantity: { decrement: quantity } },
+                });
+                if (!removed.count) return false;
+                await transaction.economyItem.upsert({
+                    where: { userId_serverId_item: { userId, serverId, item } },
+                    update: { quantity: { increment: quantity } },
+                    create: { id: inventoryId(userId, serverId, item), userId, serverId, item, quantity },
+                });
+                return true;
+            });
+            if (!withdrawn) return ctx.reply(economyResponse(`Your warehouse does not contain **${quantity}x ${item}**.`, 'Cannot withdraw item'));
+            return ctx.reply(economyResponse(`Withdrew **${quantity}x ${item}** from your warehouse.`, 'Warehouse updated'));
+        }
+        if (subcommand === 'craft') {
+            const activeJob = await prisma.economyCraftJob.findUnique({ where: { userId_serverId: { userId, serverId } } });
+            if (activeJob) {
+                if (activeJob.readyAt.getTime() > Date.now()) {
+                    return ctx.reply(economyResponse(`The kitchen is making **${activeJob.output}**. It will be ready <t:${Math.floor(activeJob.readyAt.getTime() / 1000)}:R>.`, 'Kitchen in progress'));
+                }
+                const collected = await prisma.$transaction(async transaction => {
+                    const removed = await transaction.economyCraftJob.deleteMany({
+                        where: { id: activeJob.id, readyAt: { lte: new Date() } },
+                    });
+                    if (!removed.count) return false;
+                    await transaction.economyWarehouseItem.upsert({
+                        where: { userId_serverId_item: { userId, serverId, item: activeJob.output } },
+                        update: { quantity: { increment: activeJob.quantity } },
+                        create: { id: inventoryId(userId, serverId, activeJob.output), userId, serverId, item: activeJob.output, quantity: activeJob.quantity },
+                    });
+                    return true;
+                });
+                if (!collected) return ctx.reply(economyResponse('That meal was already collected.', 'Kitchen complete'));
+                return ctx.reply(economyResponse(`Collected **${activeJob.quantity}x ${activeJob.output}** into your warehouse.`, 'Meal collected'));
+            }
+
+            const recipeKey = ctx.options.getString('recipe');
+            if (!recipeKey || !isRecipeKey(recipeKey)) {
+                return ctx.reply(economyResponse('Choose a recipe to start crafting, or omit it when collecting a finished meal.', 'Recipe required'));
+            }
+            const recipe = recipes[recipeKey];
+            const boost = await getActiveEconomyBoost(prisma, userId, serverId);
+            const startedAt = new Date();
+            const readyAt = new Date(startedAt.getTime() + (recipe.minutes * 60_000) / (boost?.multiplier ?? 1));
+            try {
+                await prisma.$transaction(async transaction => {
+                    for (const [ingredient, required] of Object.entries(recipe.ingredients)) {
+                        const [inventory, stored] = await Promise.all([
+                            transaction.economyItem.findUnique({ where: { userId_serverId_item: { userId, serverId, item: ingredient } } }),
+                            transaction.economyWarehouseItem.findUnique({ where: { userId_serverId_item: { userId, serverId, item: ingredient } } }),
+                        ]);
+                        const availableInventory = inventory?.quantity ?? 0;
+                        const availableWarehouse = stored?.quantity ?? 0;
+                        if (availableInventory + availableWarehouse < required) throw new MissingCraftIngredientsError(ingredient);
+                        const fromInventory = Math.min(availableInventory, required);
+                        const fromWarehouse = required - fromInventory;
+                        if (fromInventory) {
+                            const removed = await transaction.economyItem.updateMany({
+                                where: { userId, serverId, item: ingredient, quantity: { gte: fromInventory } },
+                                data: { quantity: { decrement: fromInventory } },
+                            });
+                            if (!removed.count) throw new MissingCraftIngredientsError(ingredient);
+                        }
+                        if (fromWarehouse) {
+                            const removed = await transaction.economyWarehouseItem.updateMany({
+                                where: { userId, serverId, item: ingredient, quantity: { gte: fromWarehouse } },
+                                data: { quantity: { decrement: fromWarehouse } },
+                            });
+                            if (!removed.count) throw new MissingCraftIngredientsError(ingredient);
+                        }
+                    }
+                    await transaction.economyCraftJob.create({
+                        data: {
+                            id: `${userId}-${serverId}-${Date.now()}`,
+                            userId,
+                            serverId,
+                            recipe: recipeKey,
+                            output: recipe.output,
+                            readyAt,
+                            startedAt,
+                        },
+                    });
+                });
+            } catch (error) {
+                if (error instanceof MissingCraftIngredientsError) {
+                    return ctx.reply(economyResponse(`You need more **${error.message}**. Ingredients can come from your inventory or warehouse.`, 'Missing ingredients'));
+                }
+                throw error;
+            }
+            return ctx.reply(economyResponse(`Started making **${recipe.label}**. It will be ready <t:${Math.floor(readyAt.getTime() / 1000)}:R>.`, 'Crafting started'));
+        }
         if (subcommand === 'item-add') {
             const item = ctx.options.getString('item', true).trim();
             const game = ctx.options.getString('game', true);

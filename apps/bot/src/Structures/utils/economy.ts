@@ -20,6 +20,11 @@ export const defaultDefinitions = [
     { item: 'Bread', game: 'farming', value: 55 },
     { item: 'Vegetable Soup', game: 'farming', value: 85 },
     { item: 'Apple Pie', game: 'farming', value: 120 },
+    { item: 'Fruit Salad', game: 'farming', value: 95 },
+    { item: 'Vegetable Stew', game: 'farming', value: 145 },
+    { item: 'Apple Turnover', game: 'farming', value: 190 },
+    { item: 'Fish Chowder', game: 'farming', value: 260 },
+    { item: 'Golden Feast', game: 'farming', value: 420 },
     { item: 'Mystery Box', game: 'heist', value: 200 },
     { item: 'Golden Ticket', game: 'heist', value: 500 },
     { item: 'Silver Ticket', game: 'heist', value: 300 },
@@ -31,7 +36,6 @@ export const defaultDefinitions = [
     { item: 'Sapphire Ticket', game: 'heist', value: 1750 },
     { item: 'Obsidian Ticket', game: 'heist', value: 2000 },
     { item: 'Crystal Ticket', game: 'heist', value: 2250 },
-    { item: 'Katfish', game: 'fishing', value: 100 }
 ];
 
 export function inventoryId(userId: string, serverId: string, item: string) {
@@ -84,6 +88,11 @@ export const itemEmojis: Record<string, string> = {
     Bread: '🍞',
     'Vegetable Soup': '🥣',
     'Apple Pie': '🥧',
+    'Fruit Salad': '🥗',
+    'Vegetable Stew': '🍲',
+    'Apple Turnover': '🥐',
+    'Fish Chowder': '🍜',
+    'Golden Feast': '🍱',
 };
 
 export const activityEmojis: Record<string, string> = {
@@ -201,7 +210,21 @@ export const recipes = {
     bread: { label: 'Bread', output: 'Bread', minutes: 1, ingredients: { Wheat: 2 } },
     soup: { label: 'Vegetable Soup', output: 'Vegetable Soup', minutes: 2, ingredients: { Wheat: 1, Carrot: 2 } },
     pie: { label: 'Apple Pie', output: 'Apple Pie', minutes: 3, ingredients: { Wheat: 1, Apple: 2 } },
+    'fruit-salad': { label: 'Fruit Salad', output: 'Fruit Salad', minutes: 2, ingredients: { Apple: 2, Carrot: 1 } },
+    'vegetable-stew': { label: 'Vegetable Stew', output: 'Vegetable Stew', minutes: 4, ingredients: { Wheat: 2, Carrot: 2 } },
+    'apple-turnover': { label: 'Apple Turnover', output: 'Apple Turnover', minutes: 5, ingredients: { Wheat: 2, Apple: 2 } },
+    'fish-chowder': { label: 'Fish Chowder', output: 'Fish Chowder', minutes: 6, ingredients: { 'Silver Trout': 1, Wheat: 1, Carrot: 1 } },
+    'golden-feast': { label: 'Golden Feast', output: 'Golden Feast', minutes: 8, ingredients: { 'Golden Koi': 1, Wheat: 2, Apple: 2 } },
 } as const;
+
+export function isRecipeKey(value: string): value is keyof typeof recipes {
+    return Object.hasOwn(recipes, value);
+}
+
+export const recipeChoices = Object.entries(recipes).map(([value, recipe]) => ({
+    name: `${recipe.label} · ${recipe.minutes} min`,
+    value,
+}));
 
 export async function ensureWallet(prisma: PrismaClient, userId: string, serverId: string, username: string, nickname: string | null) {
     await prisma.moneyUser.upsert({
@@ -321,7 +344,44 @@ export const recipeBoosts = {
     bread: { item: 'Bread', multiplier: 1.15, minutes: 30 },
     soup: { item: 'Vegetable Soup', multiplier: 1.3, minutes: 60 },
     pie: { item: 'Apple Pie', multiplier: 1.5, minutes: 90 },
+    'fruit-salad': { item: 'Fruit Salad', multiplier: 1.2, minutes: 35 },
+    'vegetable-stew': { item: 'Vegetable Stew', multiplier: 1.4, minutes: 70 },
+    'apple-turnover': { item: 'Apple Turnover', multiplier: 1.6, minutes: 100 },
+    'fish-chowder': { item: 'Fish Chowder', multiplier: 1.8, minutes: 130 },
+    'golden-feast': { item: 'Golden Feast', multiplier: 2, minutes: 180 },
 } as const;
+
+export function isRecipeBoostKey(value: string): value is keyof typeof recipeBoosts {
+    return Object.hasOwn(recipeBoosts, value);
+}
+
+export const recipeBoostChoices = Object.entries(recipeBoosts).map(([value, boost]) => ({
+    name: `${boost.item} · ${Math.round((boost.multiplier - 1) * 100)}% boost · ${boost.minutes} min`,
+    value,
+}));
+
+export async function depositWalletToBank(
+    prisma: PrismaClient,
+    userId: string,
+    serverId: string,
+    username: string,
+    amount: number,
+) {
+    if (!Number.isSafeInteger(amount) || amount < 1) return false;
+    return prisma.$transaction(async transaction => {
+        const debited = await transaction.moneyWallet.updateMany({
+            where: { userId, serverId, wallet: { gte: amount } },
+            data: { wallet: { decrement: amount } },
+        });
+        if (!debited.count) return false;
+        await transaction.moneyUser.upsert({
+            where: { id: userId },
+            update: { username, bank: { increment: amount } },
+            create: { id: userId, username, bank: amount },
+        });
+        return true;
+    });
+}
 
 export async function getActiveEconomyBoost(prisma: PrismaClient, userId: string, serverId: string) {
     const boost = await prisma.economyBoost.findUnique({ where: { userId_serverId: { userId, serverId } } });

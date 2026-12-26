@@ -1,13 +1,14 @@
 import { commandModule, CommandType } from '@sern/handler';
 import { publishConfig, IntegrationContextType } from '#plugins';
 import { ApplicationCommandOptionType } from 'discord.js';
-import { awardItem, checkCooldown, crops, economyLabels, economyResponse, ensureItemDefinitions, ensureWallet, farmButtons, farmEmbed, farmId, farmSeedChoices, getActiveEconomyBoost, inventoryId, isPlayableGame, randomItem, recipes, sessionId } from '#utils';
+import { awardItem, checkCooldown, createGameHub, crops, economyLabels, economyResponse, ensureItemDefinitions, ensureWallet, farmButtons, farmEmbed, farmId, farmSeedChoices, getActiveEconomyBoost, inventoryId, isPlayableGame, randomItem, recipes, sessionId } from '#utils';
 
 export default commandModule({
     type: CommandType.Slash,
     description: 'Play games and earn economy rewards.',
     plugins: [publishConfig({ contexts: [IntegrationContextType.GUILD], integrationTypes: ['Guild'] })],
     options: [
+        { type: ApplicationCommandOptionType.Subcommand, name: 'hub', description: 'Open your interactive game and economy dashboard.' },
         {
             type: ApplicationCommandOptionType.Subcommand,
             name: 'session-start',
@@ -48,6 +49,9 @@ export default commandModule({
         const guild = await prisma.guild.findUnique({ where: { gID: serverId }, select: { gamingChannelId: true } });
         if (guild?.gamingChannelId && ctx.channelId !== guild.gamingChannelId) {
             return ctx.reply(economyResponse(`You can only use game commands in <#${guild.gamingChannelId}>.`, 'Wrong channel'));
+        }
+        if (subcommand === 'hub') {
+            return ctx.reply(await createGameHub(prisma, { userId, serverId, username: ctx.user.username, nickname }));
         }
         const definitions = await ensureItemDefinitions(prisma, serverId);
         const wallet = await ensureWallet(prisma, userId, serverId, ctx.user.username, nickname ?? null);
