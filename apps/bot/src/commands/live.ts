@@ -5,7 +5,7 @@ import {
     MessageFlags,
     PermissionFlagsBits,
 } from "discord.js";
-import { getProvider, IntegrationContextType } from "#utils";
+import { buildLiveStatusPayload, getProvider, IntegrationContextType } from "#utils";
 import { publishConfig } from "#plugins";
 
 const PLATFORM_CHOICES = [
@@ -122,8 +122,13 @@ export default commandModule({
                 },
             ],
         },
+        {
+            name: "status",
+            description: "Show the live status of all tracked creator channels.",
+            type: ApplicationCommandOptionType.Subcommand,
+        },
     ],
-    async execute(ctx, { deps: { prisma: { guild: guilds, streamAccount } } }) {
+    async execute(ctx, { deps: { prisma } }) {
         if (!ctx.guildId) {
             return ctx.reply({
                 content: "This command can only be used inside a server.",
@@ -132,6 +137,10 @@ export default commandModule({
         }
 
         const sub = ctx.options.getSubcommand();
+
+        if (sub === "status") {
+            return ctx.reply(await buildLiveStatusPayload(prisma, ctx.guildId));
+        }
 
         const targetUser = ctx.options.getUser("user") ?? ctx.user;
 
@@ -142,7 +151,7 @@ export default commandModule({
                 ? provider.normalizeHandle(ctx.options.getString("handle", true))
                 : ctx.options.getString("handle", true).trim().toLowerCase();
 
-            await streamAccount.upsert({
+            await prisma.streamAccount.upsert({
                 where: {
                     gID_userId_platform_handle: {
                         gID: ctx.guildId,
@@ -174,7 +183,7 @@ export default commandModule({
             const oldHandle = normalize(ctx.options.getString("old_handle", true));
             const newHandle = normalize(ctx.options.getString("new_handle", true));
 
-            const updated = await streamAccount.updateMany({
+            const updated = await prisma.streamAccount.updateMany({
                 where: { gID: ctx.guildId, userId: targetUser.id, platform, handle: oldHandle },
                 data: { handle: newHandle, isLive: false, lastStreamId: null },
             });
@@ -199,7 +208,7 @@ export default commandModule({
                 ? provider.normalizeHandle(ctx.options.getString("handle", true))
                 : ctx.options.getString("handle", true).trim().toLowerCase();
 
-            const deleted = await streamAccount.deleteMany({
+            const deleted = await prisma.streamAccount.deleteMany({
                 where: { gID: ctx.guildId, userId: targetUser.id, platform, handle },
             });
 
@@ -217,12 +226,12 @@ export default commandModule({
         }
 
         const filterUser = ctx.options.getUser("user");
-        const guild = await guilds.findUnique({
+        const guild = await prisma.guild.findUnique({
             where: { gID: ctx.guildId },
             select: { liveAlertChannelId: true },
         });
 
-        const entries = await streamAccount.findMany({
+        const entries = await prisma.streamAccount.findMany({
             where: {
                 gID: ctx.guildId,
                 ...(filterUser ? { userId: filterUser.id } : {}),

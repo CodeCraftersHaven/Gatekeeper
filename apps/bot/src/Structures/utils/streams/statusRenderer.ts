@@ -68,5 +68,9 @@ export async function buildLiveStatusPayload(
     return {
         flags: MessageFlags.IsComponentsV2 as const,
         components: [container, controls],
+        allowedMentions: {
+            parse: [],
+            repliedUser: false,
+        },
     };
 }
