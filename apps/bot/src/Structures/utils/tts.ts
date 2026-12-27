@@ -1,4 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { join } from 'node:path';
+import { KokoroTTS } from 'kokoro-js';
+import { env as transformersEnv } from '@huggingface/transformers';
 import {
     AudioPlayerStatus,
     createAudioPlayer,
@@ -15,7 +18,19 @@ import type { VoiceChannel } from 'discord.js';
 
 const MAX_SPOKEN_MESSAGE_LENGTH = 500;
 const MAX_QUEUED_MESSAGES = 20;
+const KOKORO_MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';
+const DEFAULT_SPEECH_SPEED = 175;
 const emojiPattern = /(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\p{Emoji_Modifier})?)*)/gu;
+
+type TtsVoiceId = 'af_heart' | 'af_bella' | 'am_michael' | 'bf_emma' | 'bm_george';
+
+export const ttsVoiceChoices: { name: string; value: TtsVoiceId }[] = [
+    { name: 'US English — Heart (warm feminine voice)', value: 'af_heart' },
+    { name: 'US English — Bella (expressive feminine voice)', value: 'af_bella' },
+    { name: 'US English — Michael (masculine voice)', value: 'am_michael' },
+    { name: 'UK English — Emma (feminine voice)', value: 'bf_emma' },
+    { name: 'UK English — George (masculine voice)', value: 'bm_george' },
+];
 
 type TtsSession = {
     connection: VoiceConnection;
@@ -33,6 +48,42 @@ export type TtsSpeechSettings = {
 };
 
 const sessions = new Map<string, TtsSession>();
+let kokoroModel: Promise<KokoroTTS> | null = null;
+
+transformersEnv.cacheDir = process.env.KOKORO_CACHE_DIR ?? join(process.cwd(), '.cache', 'kokoro');
+
+const legacyVoiceMappings: ReadonlyArray<readonly [string, TtsVoiceId]> = [
+    ['default', 'af_heart'],
+    ['en-gb', 'bf_emma'],
+    ['en-sc', 'bf_emma'],
+    ['en+f3', 'af_bella'],
+    ['en+m3', 'am_michael'],
+];
+
+export function normalizeTtsVoice(voice: string): TtsVoiceId {
+    const supportedVoice = ttsVoiceChoices.find(choice => choice.value === voice)?.value;
+    if (supportedVoice) return supportedVoice;
+    const legacyVoice = legacyVoiceMappings.find(([legacyName]) => legacyName === voice)?.[1];
+    if (legacyVoice) return legacyVoice;
+    throw new Error(`The saved TTS voice "${voice}" is unsupported. Choose a voice again with /tts settings.`);
+}
+
+export function getTtsVoiceLabel(voice: string) {
+    const voiceId = normalizeTtsVoice(voice);
+    return ttsVoiceChoices.find(choice => choice.value === voiceId)?.name ?? voiceId;
+}
+
+function getKokoroModel() {
+    if (!kokoroModel) {
+        console.info(`[TTS] Loading local Kokoro model ${KOKORO_MODEL_ID}.`);
+        kokoroModel = KokoroTTS.from_pretrained(KOKORO_MODEL_ID, { dtype: 'q8', device: 'cpu' })
+            .catch(error => {
+                kokoroModel = null;
+                throw new Error('Could not load the local Kokoro model. Check network access or the configured model cache.', { cause: error });
+            });
+    }
+    return kokoroModel;
+}
 
 export function removeEmojiFromName(name: string) {
     return name
@@ -40,6 +91,10 @@ export function removeEmojiFromName(name: string) {
         .replace(/[\u200D\uFE0E\uFE0F]/gu, '')
         .replace(/\s+/gu, ' ')
         .trim() || 'Someone';
+}
+
+function isConnectionDestroyed(connection: VoiceConnection) {
+    return connection.state.status === VoiceConnectionStatus.Destroyed;
 }
 
 function waitForSuccessfulExit(process: ChildProcess, name: string) {
@@ -61,26 +116,32 @@ function waitForSuccessfulExit(process: ChildProcess, name: string) {
     });
 }
 
-function createSpeech(text: string, settings: TtsSpeechSettings) {
-    const speakerArgs = ['--stdout', '-s', String(settings.speed), '-p', String(settings.pitch)];
-    if (settings.voice !== 'default') speakerArgs.push('-v', settings.voice);
-    const speaker = spawn('espeak-ng', speakerArgs, { stdio: ['pipe', 'pipe', 'pipe'] });
-    const converter = spawn('ffmpeg', [
-        '-nostdin', '-hide_banner', '-loglevel', 'error', '-i', 'pipe:0',
-        '-ac', '2', '-ar', '48000', '-c:a', 'libopus', '-f', 'ogg', 'pipe:1'
-    ], { stdio: ['pipe', 'pipe', 'pipe'] });
+async function createSpeech(text: string, settings: TtsSpeechSettings) {
+    const model = await getKokoroModel();
+    const audio = await model.generate(text, {
+        voice: normalizeTtsVoice(settings.voice),
+        speed: settings.speed / DEFAULT_SPEECH_SPEED,
+    });
 
-    speaker.stdin.end(text);
-    speaker.stdout.pipe(converter.stdin);
+    const pitchRatio = 2 ** ((settings.pitch - 50) / 50);
+    const ffmpegArgs = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', 'pipe:0'];
+    if (settings.pitch !== 50) {
+        ffmpegArgs.push(
+            '-af',
+            `asetrate=${audio.sampling_rate}*${pitchRatio},aresample=${audio.sampling_rate},atempo=${1 / pitchRatio}`
+        );
+    }
+    ffmpegArgs.push('-ac', '2', '-ar', '48000', '-c:a', 'libopus', '-f', 'ogg', 'pipe:1');
+
+    const converter = spawn('ffmpeg', [
+        ...ffmpegArgs,
+    ], { stdio: ['pipe', 'pipe', 'pipe'] });
+    converter.stdin.end(Buffer.from(audio.toWav()));
 
     return {
         resource: createAudioResource(converter.stdout, { inputType: StreamType.OggOpus }),
-        completion: Promise.all([
-            waitForSuccessfulExit(speaker, 'eSpeak NG'),
-            waitForSuccessfulExit(converter, 'FFmpeg'),
-        ]),
+        completion: waitForSuccessfulExit(converter, 'FFmpeg'),
         stop() {
-            speaker.kill();
             converter.kill();
         },
     };
@@ -171,14 +232,18 @@ async function processQueue(guildId: string, session: TtsSession) {
     session.processing = true;
 
     try {
-        while (session.queue.length && session.connection.state.status !== VoiceConnectionStatus.Destroyed) {
+        while (session.queue.length && !isConnectionDestroyed(session.connection)) {
             const text = session.queue.shift()!;
-            let speech: ReturnType<typeof createSpeech>;
+            let speech: Awaited<ReturnType<typeof createSpeech>>;
             try {
-                speech = createSpeech(text, session.settings);
+                speech = await createSpeech(text, session.settings);
             } catch (error) {
-                console.error(`[TTS] Could not start speech in guild ${guildId}:`, error);
+                console.error(`[TTS] Could not synthesize speech in guild ${guildId}:`, error);
                 continue;
+            }
+            if (sessions.get(guildId) !== session || isConnectionDestroyed(session.connection)) {
+                speech.stop();
+                break;
             }
             session.activeSpeech = speech;
             try {
@@ -199,7 +264,7 @@ async function processQueue(guildId: string, session: TtsSession) {
         }
     } finally {
         session.processing = false;
-        if (session.queue.length && session.connection.state.status !== VoiceConnectionStatus.Destroyed) {
+        if (session.queue.length && !isConnectionDestroyed(session.connection)) {
             void processQueue(guildId, session);
         }
     }

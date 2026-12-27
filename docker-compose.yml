@@ -61,8 +61,11 @@ services:
       - .env
     environment:
       NODE_ENV: production
+      KOKORO_CACHE_DIR: /app/.cache/kokoro
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    volumes:
+      - kokoro-model-cache:/app/.cache/kokoro
     networks:
       - db-net
 
@@ -102,3 +105,6 @@ services:
 networks:
   db-net:
     external: true
+
+volumes:
+  kokoro-model-cache:

@@ -1,15 +1,7 @@
 import { IntegrationContextType, publishConfig } from '#plugins';
 import { commandModule, CommandType } from '@sern/handler';
 import { ApplicationCommandOptionType, ChannelType, MessageFlags, PermissionFlagsBits } from 'discord.js';
-import { connectTts, leaveTts, updateTtsSettings } from '#utils';
-
-const ttsVoiceChoices = [
-    { name: 'Default eSpeak voice (original sound)', value: 'default' },
-    { name: 'British English', value: 'en-gb' },
-    { name: 'Scottish English', value: 'en-sc' },
-    { name: 'English feminine variant', value: 'en+f3' },
-    { name: 'English masculine variant', value: 'en+m3' },
-];
+import { connectTts, getTtsVoiceLabel, leaveTts, normalizeTtsVoice, ttsVoiceChoices, updateTtsSettings } from '#utils';
 
 export default commandModule({
     type: CommandType.Slash,
@@ -38,14 +30,14 @@ export default commandModule({
             options: [
                 {
                     name: 'voice',
-                    description: 'Choose a voice style; speed and pitch are adjusted separately',
+                    description: 'Choose a natural-sounding US or UK English voice',
                     type: ApplicationCommandOptionType.String,
                     required: false,
                     choices: ttsVoiceChoices,
                 },
                 {
                     name: 'speed',
-                    description: 'Speaking speed in words per minute (80–450)',
+                    description: 'Speaking pace (80–450; 175 is normal)',
                     type: ApplicationCommandOptionType.Integer,
                     required: false,
                     min_value: 80,
@@ -73,7 +65,7 @@ export default commandModule({
             const speed = interaction.options.getInteger('speed');
             const pitch = interaction.options.getInteger('pitch');
             if (voice === '') {
-                return interaction.reply({ content: 'Voice cannot be blank. Use `default` to use eSpeak NG’s default voice.', flags: MessageFlags.Ephemeral });
+                return interaction.reply({ content: 'Choose one of the listed voices.', flags: MessageFlags.Ephemeral });
             }
 
             const changes = {
@@ -86,20 +78,27 @@ export default commandModule({
                 return interaction.reply({ content: 'Manage Server permission is required to change TTS settings.', flags: MessageFlags.Ephemeral });
             }
 
-            const settings = await deps.prisma.ttsSettings.upsert({
+            let settings = await deps.prisma.ttsSettings.upsert({
                 where: { guildId: interaction.guild.id },
                 update: changes,
                 create: { guildId: interaction.guild.id, ...changes },
             });
+            const voiceId = normalizeTtsVoice(settings.voice);
+            if (settings.voice !== voiceId) {
+                settings = await deps.prisma.ttsSettings.update({
+                    where: { guildId: interaction.guild.id },
+                    data: { voice: voiceId },
+                });
+            }
             updateTtsSettings(interaction.guild.id, settings);
             return interaction.reply({
                 content: [
                     changingSettings ? 'Saved this server’s TTS settings:' : 'This server’s TTS settings:',
-                    `Voice: **${ttsVoiceChoices.find(choice => choice.value === settings.voice)?.name ?? settings.voice}**`,
-                    `Speed: **${settings.speed} wpm**`,
+                    `Voice: **${getTtsVoiceLabel(settings.voice)}**`,
+                    `Speed setting: **${settings.speed}** (175 is normal)`,
                     `Pitch: **${settings.pitch} / 99**`,
-                    'Voice changes accent or voice style; speed and pitch are separate settings.',
-                    'The bot host needs eSpeak NG and FFmpeg; the Docker image includes both.',
+                    'Kokoro generates speech locally; its model downloads on first use. Message text is not sent to a TTS service.',
+                    'The Docker image includes FFmpeg and persists the model cache between restarts.',
                 ].join('\n'),
                 flags: MessageFlags.Ephemeral
             });
@@ -129,11 +128,18 @@ export default commandModule({
         }
 
         try {
-            const settings = await deps.prisma.ttsSettings.upsert({
+            let settings = await deps.prisma.ttsSettings.upsert({
                 where: { guildId: interaction.guild.id },
                 update: {},
                 create: { guildId: interaction.guild.id },
             });
+            const voiceId = normalizeTtsVoice(settings.voice);
+            if (settings.voice !== voiceId) {
+                settings = await deps.prisma.ttsSettings.update({
+                    where: { guildId: interaction.guild.id },
+                    data: { voice: voiceId },
+                });
+            }
             await connectTts(voiceChannel, settings);
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unable to join that voice channel.';

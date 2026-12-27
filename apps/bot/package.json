@@ -20,6 +20,7 @@
   ],
   "license": "UNLICENSED",
   "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
     "@discordjs/voice": "^0.19.2",
     "@gatekeeper/canvas": "1.0.0",
     "@gatekeeper/config": "1.0.0",
@@ -32,6 +33,7 @@
     "colorette": "^2.0.20",
     "discord-api-types": "^0.38.55",
     "discord.js": "^14.28.1",
+    "kokoro-js": "^1.2.1",
     "nanoid": "^6.0.1",
     "pg": "^8.23.0",
     "superagent": "^10.2.1",

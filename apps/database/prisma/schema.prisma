@@ -63,7 +63,7 @@ model EconomySettings {
 
 model TtsSettings {
     guildId String @id
-    voice   String @default("default")
+    voice   String @default("af_heart")
     speed   Int    @default(175)
     pitch   Int    @default(50)
 }
