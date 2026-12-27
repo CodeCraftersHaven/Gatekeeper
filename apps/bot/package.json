@@ -20,6 +20,7 @@
   ],
   "license": "UNLICENSED",
   "dependencies": {
+    "@discordjs/voice": "^0.19.2",
     "@gatekeeper/canvas": "1.0.0",
     "@gatekeeper/config": "1.0.0",
     "@gatekeeper/database": "1.0.0",
@@ -44,6 +45,9 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/Peter-MJ-Parker/gatekeeper.git"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   },
   "imports": {
     "#plugins": [

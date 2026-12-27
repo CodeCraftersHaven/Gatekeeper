@@ -26,3 +26,4 @@ export * from "./streams/index.js";
 export * from "./streams/watcher.js";
 export * from "./streams/statusRenderer.js";
 export * from "./adapters/Cooldowns.js";
+export * from './tts.js';

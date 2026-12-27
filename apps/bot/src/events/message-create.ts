@@ -1,4 +1,4 @@
-import { buildLevelUpCard, checkEmojis, deleteOnTimeout, env, evaluateCountExpression, failEmojis, levelFromTotalXp, levelingWeekKey, raceCountMessages, randomCountMessage, randomMessage, resetCounter, repeatCountMessages, wrongCountMessages, xpCooldownMs, xpCooldowns, delay } from '#utils';
+import { announceVoiceMessage, buildLevelUpCard, checkEmojis, deleteOnTimeout, env, evaluateCountExpression, failEmojis, levelFromTotalXp, levelingWeekKey, raceCountMessages, randomCountMessage, randomMessage, resetCounter, repeatCountMessages, wrongCountMessages, xpCooldownMs, xpCooldowns, delay } from '#utils';
 import { EventType, Service, eventModule } from '@sern/handler';
 import { ChannelType, Events, TextChannel } from 'discord.js';
 
@@ -14,6 +14,14 @@ export default eventModule({
             !message.inGuild()
         )
             return null;
+        if (message.channel.type === ChannelType.GuildVoice && message.content.trim()) {
+            announceVoiceMessage(
+                message.guild.id,
+                message.channelId,
+                message.member?.displayName ?? message.author.username,
+                message.content
+            );
+        }
         await Service('sticky').handleMessage(message.guild.id, message.channel.id);
         const prisma = Service('prisma');
         const msg = message.content.toLowerCase();

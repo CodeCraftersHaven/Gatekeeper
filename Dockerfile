@@ -42,7 +42,7 @@ CMD ["npm", "run", "api:start"]
 # --- Bot Production Stage ---
 FROM node:22-alpine AS bot
 WORKDIR /app
-RUN apk add --no-cache tini cairo pango jpeg giflib librsvg fontconfig ttf-dejavu
+RUN apk add --no-cache tini cairo pango jpeg giflib librsvg fontconfig ttf-dejavu ffmpeg espeak-ng
 COPY --from=builder /app /app
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["npm", "run", "bot:start"]
