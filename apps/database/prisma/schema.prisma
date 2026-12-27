@@ -61,6 +61,13 @@ model EconomySettings {
     bankImageUrl     String @default("")
 }
 
+model TtsSettings {
+    guildId String @id
+    voice   String @default("default")
+    speed   Int    @default(175)
+    pitch   Int    @default(50)
+}
+
 model EconomyItem {
     id       String @id
     userId   String

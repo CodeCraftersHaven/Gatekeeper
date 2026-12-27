@@ -23,6 +23,13 @@ type TtsSession = {
     queue: string[];
     processing: boolean;
     activeSpeech: { stop: () => void } | null;
+    settings: TtsSpeechSettings;
+};
+
+export type TtsSpeechSettings = {
+    voice: string;
+    speed: number;
+    pitch: number;
 };
 
 const sessions = new Map<string, TtsSession>();
@@ -54,8 +61,10 @@ function waitForSuccessfulExit(process: ChildProcess, name: string) {
     });
 }
 
-function createSpeech(text: string) {
-    const speaker = spawn('espeak-ng', ['--stdout'], { stdio: ['pipe', 'pipe', 'pipe'] });
+function createSpeech(text: string, settings: TtsSpeechSettings) {
+    const speakerArgs = ['--stdout', '-s', String(settings.speed), '-p', String(settings.pitch)];
+    if (settings.voice !== 'default') speakerArgs.push('-v', settings.voice);
+    const speaker = spawn('espeak-ng', speakerArgs, { stdio: ['pipe', 'pipe', 'pipe'] });
     const converter = spawn('ffmpeg', [
         '-nostdin', '-hide_banner', '-loglevel', 'error', '-i', 'pipe:0',
         '-ac', '2', '-ar', '48000', '-c:a', 'libopus', '-f', 'ogg', 'pipe:1'
@@ -77,7 +86,7 @@ function createSpeech(text: string) {
     };
 }
 
-export async function connectTts(channel: VoiceChannel) {
+export async function connectTts(channel: VoiceChannel, settings: TtsSpeechSettings) {
     const existing = getVoiceConnection(channel.guild.id);
     if (existing) {
         if (existing.joinConfig.channelId !== channel.id) {
@@ -98,7 +107,7 @@ export async function connectTts(channel: VoiceChannel) {
         selfMute: false,
     });
     const player = createAudioPlayer();
-    const session: TtsSession = { connection, player, queue: [], processing: false, activeSpeech: null };
+    const session: TtsSession = { connection, player, queue: [], processing: false, activeSpeech: null, settings };
     sessions.set(channel.guild.id, session);
     connection.subscribe(player);
     player.on('error', error => console.error(`[TTS] Audio player error in guild ${channel.guild.id}:`, error));
@@ -118,6 +127,11 @@ export async function connectTts(channel: VoiceChannel) {
         connection.destroy();
         throw new Error('I could not connect to that voice channel. Check my Connect and Speak permissions.', { cause: error });
     }
+}
+
+export function updateTtsSettings(guildId: string, settings: TtsSpeechSettings) {
+    const session = sessions.get(guildId);
+    if (session) session.settings = settings;
 }
 
 export function leaveTts(guildId: string, channelId: string) {
@@ -161,7 +175,7 @@ async function processQueue(guildId: string, session: TtsSession) {
             const text = session.queue.shift()!;
             let speech: ReturnType<typeof createSpeech>;
             try {
-                speech = createSpeech(text);
+                speech = createSpeech(text, session.settings);
             } catch (error) {
                 console.error(`[TTS] Could not start speech in guild ${guildId}:`, error);
                 continue;
