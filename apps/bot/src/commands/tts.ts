@@ -97,8 +97,7 @@ export default commandModule({
                     `Voice: **${getTtsVoiceLabel(settings.voice)}**`,
                     `Speed setting: **${settings.speed}** (175 is normal)`,
                     `Pitch: **${settings.pitch} / 99**`,
-                    'Kokoro generates speech locally; its model downloads on first use. Message text is not sent to a TTS service.',
-                    'The Docker image includes FFmpeg and persists the model cache between restarts.',
+                    'TTS generates speech locally; its model downloads on first use. Message text is not sent to a TTS service.',
                 ].join('\n'),
                 flags: MessageFlags.Ephemeral
             });
