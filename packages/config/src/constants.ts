@@ -18,6 +18,7 @@ export const CONFIG_KEYS = [
     'KICK_CLIENT_SECRET',
     'KICK_REDIRECT_URI',
     'KICK_BOT_USER_ID',
+    'YOUTUBE_API_KEY',
 ] as const;
 
 export const OPTIONAL_CONFIG_KEYS = [

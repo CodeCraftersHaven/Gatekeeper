@@ -198,7 +198,7 @@ export default commandModule({
         } catch (error) {
             console.error(`[YouTubeUploads] Could not verify channel ${youtubeChannelId}:`, error);
             return ctx.reply({
-                content: "I could not load that YouTube channel's upload feed. Check the channel ID and try again.",
+                content: "I could not verify that channel with the YouTube Data API. Check the channel ID, API key, and quota.",
                 flags: MessageFlags.Ephemeral,
             });
         }

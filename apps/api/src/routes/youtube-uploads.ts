@@ -8,6 +8,25 @@ type SetupBody = {
     youtubeChannelId: string;
     messageTemplate: string;
 };
+type YoutubeApiError = {
+    error?: {
+        message?: string;
+        errors?: Array<{ reason?: string }>;
+    };
+};
+type YoutubeChannelsResponse = {
+    items?: Array<{
+        contentDetails?: {
+            relatedPlaylists?: { uploads?: string };
+        };
+    }>;
+};
+type YoutubePlaylistItemsResponse = {
+    items?: Array<{
+        contentDetails?: { videoId?: string };
+        snippet?: { resourceId?: { videoId?: string } };
+    }>;
+};
 
 const CHANNEL_ID_PATTERN = /^UC[A-Za-z0-9_-]{22}$/;
 const DEFAULT_MESSAGE_TEMPLATE = "🎬 **{video_title}**\n🔗 {video_link}";
@@ -59,12 +78,37 @@ async function hasPremiumAccess(fastify: FastifyInstance, userId: string, guildI
 }
 
 async function getLatestVideoId(channelId: string) {
-    const url = new URL("https://www.youtube.com/feeds/videos.xml");
-    url.searchParams.set("channel_id", channelId);
-    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-    if (!response.ok) throw new Error(`YouTube upload feed returned HTTP ${response.status}`);
-    const feed = await response.text();
-    return feed.match(/<yt:videoId>([^<]+)<\/yt:videoId>/)?.[1] ?? null;
+    if (!env.YOUTUBE_API_KEY) throw new Error("YOUTUBE_API_NOT_CONFIGURED");
+    const channelUrl = new URL("https://youtube.googleapis.com/youtube/v3/channels");
+    channelUrl.searchParams.set("part", "contentDetails");
+    channelUrl.searchParams.set("id", channelId);
+    channelUrl.searchParams.set("key", env.YOUTUBE_API_KEY);
+    const channelResponse = await fetch(channelUrl, { signal: AbortSignal.timeout(10_000) });
+    if (!channelResponse.ok) {
+        const body = await channelResponse.json() as YoutubeApiError;
+        const reason = body.error?.errors?.map((error) => error.reason).filter(Boolean).join(", ");
+        throw new Error(`YouTube Data API channels.list failed${reason ? ` (${reason})` : ""}: ${body.error?.message ?? channelResponse.status}`);
+    }
+
+    const channelData = await channelResponse.json() as YoutubeChannelsResponse;
+    const uploadsPlaylistId = channelData.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+    if (!uploadsPlaylistId) throw new Error("YouTube channel has no uploads playlist.");
+
+    const playlistUrl = new URL("https://youtube.googleapis.com/youtube/v3/playlistItems");
+    playlistUrl.searchParams.set("part", "snippet,contentDetails");
+    playlistUrl.searchParams.set("playlistId", uploadsPlaylistId);
+    playlistUrl.searchParams.set("maxResults", "1");
+    playlistUrl.searchParams.set("key", env.YOUTUBE_API_KEY);
+    const playlistResponse = await fetch(playlistUrl, { signal: AbortSignal.timeout(10_000) });
+    if (!playlistResponse.ok) {
+        const body = await playlistResponse.json() as YoutubeApiError;
+        const reason = body.error?.errors?.map((error) => error.reason).filter(Boolean).join(", ");
+        throw new Error(`YouTube Data API playlistItems.list failed${reason ? ` (${reason})` : ""}: ${body.error?.message ?? playlistResponse.status}`);
+    }
+    const playlistData = await playlistResponse.json() as YoutubePlaylistItemsResponse;
+    return playlistData.items?.[0]?.contentDetails?.videoId
+        ?? playlistData.items?.[0]?.snippet?.resourceId?.videoId
+        ?? null;
 }
 
 function sendError(reply: FastifyReply, error: unknown, fallback: string) {
@@ -72,11 +116,13 @@ function sendError(reply: FastifyReply, error: unknown, fallback: string) {
     const status = message === "FORBIDDEN" ? 403
         : message === "BOT_NOT_IN_GUILD" || message === "ALREADY_CONFIGURED_ELSEWHERE" ? 409
             : message === "PREMIUM_REQUIRED" ? 403
+                : message === "YOUTUBE_API_NOT_CONFIGURED" ? 503
                 : 502;
     const text = message === "FORBIDDEN" ? "Administrator permissions are required."
         : message === "BOT_NOT_IN_GUILD" ? "The bot is not in this server."
             : message === "ALREADY_CONFIGURED_ELSEWHERE" ? "Your YouTube alert is configured in another server. Remove it there before setting it up here."
-                : message === "PREMIUM_REQUIRED" ? "YouTube upload alerts are a premium feature."
+                    : message === "PREMIUM_REQUIRED" ? "YouTube upload alerts are a premium feature."
+                        : message === "YOUTUBE_API_NOT_CONFIGURED" ? "YouTube upload alerts are unavailable until the server configures a YouTube Data API key."
                     : fallback;
     return reply.code(status).send({ error: text });
 }
@@ -112,6 +158,7 @@ export default async function youtubeUploadRoutes(fastify: FastifyInstance) {
             if (!(await hasPremiumAccess(fastify, request.user.id, guildId))) {
                 throw new Error("PREMIUM_REQUIRED");
             }
+            if (!env.YOUTUBE_API_KEY) throw new Error("YOUTUBE_API_NOT_CONFIGURED");
 
             const channels = await getBotGuildChannels(guildId);
             if (!channels.some((channel) => channel.id === channelId && (channel.type === 0 || channel.type === 5))) {

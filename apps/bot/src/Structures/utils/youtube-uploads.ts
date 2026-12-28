@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { XMLParser } from "fast-xml-parser";
+import { env } from "@gatekeeper/config";
 import {
     BaseGuildTextChannel,
     LabelBuilder,
@@ -14,21 +14,36 @@ import {
 import { hasPremiumAccess, isOwner } from "./premium.js";
 
 const POLL_INTERVAL_MS = 5 * 60 * 1000;
-const parser = new XMLParser({ ignoreAttributes: false, trimValues: true });
 const YOUTUBE_URL_PATTERN = /https?:\/\/[^\s<>"']+/gi;
+const uploadsPlaylistCache = new Map<string, string>();
+const uploadsPlaylistRequests = new Map<string, Promise<string>>();
 export const YOUTUBE_SETUP_MESSAGE_MODAL_ID = "youtube-alert-setup-message";
 const YOUTUBE_SETUP_MESSAGE_INPUT_ID = "youtube-alert-message-template";
 export const DEFAULT_YOUTUBE_UPLOAD_MESSAGE = "🎬 **{video_title}**\n🔗 {video_link}";
 
-type FeedEntry = {
-    "yt:videoId"?: string;
-    title?: string;
+type YoutubeApiError = {
+    error?: {
+        message?: string;
+        errors?: Array<{ reason?: string }>;
+    };
 };
 
-type FeedResponse = {
-    feed?: {
-        entry?: FeedEntry | FeedEntry[];
-    };
+type YoutubeChannelListResponse = {
+    items?: Array<{
+        contentDetails?: {
+            relatedPlaylists?: { uploads?: string };
+        };
+    }>;
+};
+
+type YoutubePlaylistItemsResponse = {
+    items?: Array<{
+        contentDetails?: { videoId?: string };
+        snippet?: {
+            title?: string;
+            resourceId?: { videoId?: string };
+        };
+    }>;
 };
 
 export type YoutubeVideo = {
@@ -50,6 +65,52 @@ export function isValidYoutubeUploadMessageTemplate(template: string) {
         title: "\u{1F600}".repeat(100),
         url: "https://www.youtube.com/watch?v=XXXXXXXXXXX",
     }).length <= 2000;
+}
+
+async function youtubeDataRequest<T>(url: URL): Promise<T> {
+    if (!env.YOUTUBE_API_KEY) {
+        throw new Error("YouTube Data API is not configured. Set YOUTUBE_API_KEY.");
+    }
+
+    url.searchParams.set("key", env.YOUTUBE_API_KEY);
+    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) {
+        const body = await response.json() as YoutubeApiError;
+        const reason = body.error?.errors?.map((error) => error.reason).filter(Boolean).join(", ");
+        throw new Error(
+            `YouTube Data API returned HTTP ${response.status}${reason ? ` (${reason})` : ""}: ${body.error?.message ?? "request failed"}`,
+        );
+    }
+    return response.json() as Promise<T>;
+}
+
+async function getUploadsPlaylistId(channelId: string): Promise<string> {
+    const cached = uploadsPlaylistCache.get(channelId);
+    if (cached) return cached;
+
+    const pending = uploadsPlaylistRequests.get(channelId);
+    if (pending) return pending;
+
+    const url = new URL("https://youtube.googleapis.com/youtube/v3/channels");
+    url.searchParams.set("part", "contentDetails");
+    url.searchParams.set("id", channelId);
+    const request = youtubeDataRequest<YoutubeChannelListResponse>(url)
+        .then((response) => {
+            const playlistId = response.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+            if (!playlistId) {
+                throw new Error(`YouTube channel ${channelId} does not have an uploads playlist.`);
+            }
+            uploadsPlaylistCache.set(channelId, playlistId);
+            return playlistId;
+        });
+    uploadsPlaylistRequests.set(channelId, request);
+    try {
+        return await request;
+    } finally {
+        if (uploadsPlaylistRequests.get(channelId) === request) {
+            uploadsPlaylistRequests.delete(channelId);
+        }
+    }
 }
 
 export function youtubeUploadSetupMessageModal() {
@@ -188,31 +249,31 @@ async function getPostedYoutubeVideoIds(channel: BaseGuildTextChannel) {
 }
 
 export async function getYoutubeUploads(channelId: string): Promise<YoutubeVideo[]> {
-    const url = new URL("https://www.youtube.com/feeds/videos.xml");
-    url.searchParams.set("channel_id", channelId);
+    const playlistId = await getUploadsPlaylistId(channelId);
+    const url = new URL("https://youtube.googleapis.com/youtube/v3/playlistItems");
+    url.searchParams.set("part", "snippet,contentDetails");
+    url.searchParams.set("playlistId", playlistId);
+    url.searchParams.set("maxResults", "50");
 
-    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-    if (!response.ok) {
-        throw new Error(`YouTube upload feed returned HTTP ${response.status} for ${channelId}`);
-    }
-
-    const data = parser.parse(await response.text()) as FeedResponse;
-    const entries = data.feed?.entry;
-    if (!entries) return [];
-
-    return (Array.isArray(entries) ? entries : [entries])
-        .filter((entry): entry is FeedEntry & { "yt:videoId": string; title: string } =>
-            typeof entry["yt:videoId"] === "string" && typeof entry.title === "string"
+    const data = await youtubeDataRequest<YoutubePlaylistItemsResponse>(url);
+    return (data.items ?? [])
+        .map((item) => ({
+            id: item.contentDetails?.videoId ?? item.snippet?.resourceId?.videoId,
+            title: item.snippet?.title,
+        }))
+        .filter((entry): entry is { id: string; title: string } =>
+            typeof entry.id === "string" && typeof entry.title === "string"
         )
         .map((entry) => ({
-            id: entry["yt:videoId"],
+            id: entry.id,
             title: entry.title,
-            url: `https://www.youtube.com/watch?v=${encodeURIComponent(entry["yt:videoId"])}`,
+            url: `https://www.youtube.com/watch?v=${encodeURIComponent(entry.id)}`,
         }));
 }
 
 export function startYoutubeUploadWatcher(client: Client, prisma: PrismaClient) {
     let isChecking = false;
+    let missingApiKeyLogged = false;
 
     const checkUploads = async () => {
         if (isChecking) return;
@@ -221,6 +282,14 @@ export function startYoutubeUploadWatcher(client: Client, prisma: PrismaClient) 
         try {
             const subscriptions = await prisma.youtubeUploadSubscription.findMany();
             if (subscriptions.length === 0) return;
+            if (!env.YOUTUBE_API_KEY) {
+                if (!missingApiKeyLogged) {
+                    console.error("[YouTubeUploads] YouTube Data API is not configured; set YOUTUBE_API_KEY to enable upload alerts.");
+                    missingApiKeyLogged = true;
+                }
+                return;
+            }
+            missingApiKeyLogged = false;
 
             const activeEntitlements = await prisma.premiumEntitlement.findMany({
                 where: {
@@ -239,6 +308,7 @@ export function startYoutubeUploadWatcher(client: Client, prisma: PrismaClient) 
                 string,
                 { channel: BaseGuildTextChannel; videoIds: Set<string> }
             >();
+            const uploadsByYoutubeChannel = new Map<string, Promise<YoutubeVideo[]>>();
 
             for (const subscription of subscriptions) {
                 if (
@@ -248,7 +318,12 @@ export function startYoutubeUploadWatcher(client: Client, prisma: PrismaClient) 
                 ) continue;
 
                 try {
-                    const uploads = await getYoutubeUploads(subscription.youtubeChannelId);
+                    let uploadsRequest = uploadsByYoutubeChannel.get(subscription.youtubeChannelId);
+                    if (!uploadsRequest) {
+                        uploadsRequest = getYoutubeUploads(subscription.youtubeChannelId);
+                        uploadsByYoutubeChannel.set(subscription.youtubeChannelId, uploadsRequest);
+                    }
+                    const uploads = await uploadsRequest;
                     if (uploads.length === 0) continue;
 
                     const latest = uploads[0];

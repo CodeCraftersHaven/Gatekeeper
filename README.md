@@ -479,13 +479,20 @@ Users can configure one YouTube upload alert in one server with:
 /youtube-alert remove
 ```
 
-The bot polls YouTube's public channel feed every five minutes and posts new
-videos to the selected channel. The setup command requires premium; removing
+The bot polls each configured channel's YouTube uploads playlist with the
+YouTube Data API v3 every five minutes and posts new videos to the selected
+channel. Set `YOUTUBE_API_KEY` in the server environment and enable YouTube Data
+API v3 for its Google Cloud project. The integration uses `channels.list` to
+find the uploads playlist and `playlistItems.list` to poll it; it does not use
+the more quota-intensive search endpoint. These calls use YouTube's free daily
+quota rather than per-request billing: with five-minute polling, a unique
+monitored channel uses about 288 quota units per day, plus a one-time uploads
+playlist lookup per bot process. Restrict the API key to YouTube Data API v3 and
+keep it in the server environment. The setup command requires premium; removing
 or checking a setup does not. Customize the announcement with
 `/youtube-alert message`; setup also opens an optional message editor, where
 leaving the field blank keeps the default. Use `{video_title}` and
-`{video_link}` as placeholders.
-Before posting, it checks the channel's message
+`{video_link}` as placeholders. Before posting, it checks the channel's message
 history for the video link, regardless of who posted it. The bot needs view,
 read-history, and send-message permissions in the destination channel. A user
 must remove an existing setup before
@@ -513,9 +520,10 @@ Payment Link, configured as `STRIPE_PAYMENT_LINK_URL`, and the matching
 `customer.subscription.deleted`. Stripe checkout links include the Discord
 user reference used to grant and revoke premium access.
 
-These configuration values are optional for startup; the corresponding
-subscription provider reports as unavailable until configured. Apply the
-database schema and regenerate the Prisma client after deploying the feature:
+Stripe configuration values are optional for startup; Stripe subscriptions
+report as unavailable until configured. YouTube Data API key configuration is
+also optional for startup, but YouTube alert setup and polling require it. Apply
+the database schema and regenerate the Prisma client after deploying the feature:
 
 ```sh
 npm run database:generate
