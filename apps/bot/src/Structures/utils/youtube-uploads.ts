@@ -14,8 +14,6 @@ import {
 import { hasPremiumAccess, isOwner } from "./premium.js";
 
 const POLL_INTERVAL_MS = 5 * 60 * 1000;
-const MAX_FEED_ATTEMPTS = 3;
-const MAX_RETRY_AFTER_MS = 30_000;
 const parser = new XMLParser({ ignoreAttributes: false, trimValues: true });
 const YOUTUBE_URL_PATTERN = /https?:\/\/[^\s<>"']+/gi;
 export const YOUTUBE_SETUP_MESSAGE_MODAL_ID = "youtube-alert-setup-message";
@@ -38,26 +36,6 @@ export type YoutubeVideo = {
     title: string;
     url: string;
 };
-
-function retryDelay(response: Response, attempt: number) {
-    const retryAfter = response.headers.get("retry-after");
-    if (retryAfter) {
-        const seconds = Number(retryAfter);
-        const retryAt = Date.parse(retryAfter);
-        const delay = Number.isFinite(seconds)
-            ? seconds * 1000
-            : Number.isNaN(retryAt)
-                ? null
-                : retryAt - Date.now();
-        if (delay !== null && delay >= 0) return Math.min(delay, MAX_RETRY_AFTER_MS);
-    }
-
-    return 1000 * 2 ** attempt;
-}
-
-function wait(milliseconds: number) {
-    return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
 
 export function formatYoutubeUploadMessage(template: string, video: YoutubeVideo) {
     return template
@@ -213,28 +191,9 @@ export async function getYoutubeUploads(channelId: string): Promise<YoutubeVideo
     const url = new URL("https://www.youtube.com/feeds/videos.xml");
     url.searchParams.set("channel_id", channelId);
 
-    let response: Response | undefined;
-    for (let attempt = 0; attempt < MAX_FEED_ATTEMPTS; attempt++) {
-        try {
-            response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-        } catch (error) {
-            if (attempt === MAX_FEED_ATTEMPTS - 1) throw error;
-            await wait(1000 * 2 ** attempt);
-            continue;
-        }
-
-        if (response.ok) break;
-        const retryable = response.status === 429 || response.status >= 500;
-        if (!retryable || attempt === MAX_FEED_ATTEMPTS - 1) {
-            throw new Error(
-                `YouTube upload feed returned HTTP ${response.status} for ${channelId} after ${attempt + 1} attempt(s)`,
-            );
-        }
-        await wait(retryDelay(response, attempt));
-    }
-
-    if (!response?.ok) {
-        throw new Error(`YouTube upload feed request failed for ${channelId}`);
+    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) {
+        throw new Error(`YouTube upload feed returned HTTP ${response.status} for ${channelId}`);
     }
 
     const data = parser.parse(await response.text()) as FeedResponse;
