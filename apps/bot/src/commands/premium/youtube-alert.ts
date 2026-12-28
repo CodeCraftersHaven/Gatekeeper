@@ -7,24 +7,9 @@ import {
     getYoutubeUploads,
     hasPremiumAccess,
     isValidYoutubeUploadMessageTemplate,
+    resolveYoutubeChannelId,
     youtubeUploadSetupMessageModal,
 } from "#utils";
-
-const CHANNEL_ID_PATTERN = /^UC[A-Za-z0-9_-]{22}$/;
-
-function normalizeChannelId(value: string) {
-    const input = value.trim();
-    if (CHANNEL_ID_PATTERN.test(input)) return input;
-
-    try {
-        const url = new URL(input);
-        if (!["youtube.com", "www.youtube.com", "m.youtube.com"].includes(url.hostname)) return null;
-        const match = url.pathname.match(/^\/channel\/(UC[A-Za-z0-9_-]{22})\/?$/);
-        return match?.[1] ?? null;
-    } catch {
-        return null;
-    }
-}
 
 export default commandModule({
     type: CommandType.Slash,
@@ -37,9 +22,10 @@ export default commandModule({
             options: [
                 {
                     name: "youtube_channel",
-                    description: "YouTube channel ID (UC...) or /channel/UC... URL",
+                    description: "Channel ID, channel URL, or @handle",
                     type: ApplicationCommandOptionType.String,
                     required: true,
+                    max_length: 200,
                 },
                 {
                     name: "destination",
@@ -163,14 +149,7 @@ export default commandModule({
             });
         }
 
-        const youtubeChannelId = normalizeChannelId(ctx.options.getString("youtube_channel", true));
-        if (!youtubeChannelId) {
-            return ctx.reply({
-                content: "Provide a YouTube channel ID beginning with `UC`, or a `youtube.com/channel/UC...` URL.",
-                flags: MessageFlags.Ephemeral,
-            });
-        }
-
+        const channelInput = ctx.options.getString("youtube_channel", true);
         const destination = ctx.options.getChannel("destination", true);
         if ((destination.type !== ChannelType.GuildText && destination.type !== ChannelType.GuildAnnouncement) || !('send' in destination)) {
             return ctx.reply({
@@ -192,13 +171,15 @@ export default commandModule({
             });
         }
 
+        let youtubeChannelId: string;
         let uploads;
         try {
+            youtubeChannelId = await resolveYoutubeChannelId(channelInput);
             uploads = await getYoutubeUploads(youtubeChannelId);
         } catch (error) {
-            console.error(`[YouTubeUploads] Could not verify channel ${youtubeChannelId}:`, error);
+            console.error("[YouTubeUploads] Could not verify channel input:", error);
             return ctx.reply({
-                content: "I could not verify that channel with the YouTube Data API. Check the channel ID, API key, and quota.",
+                content: "I could not verify that YouTube channel. Enter a `UC...` ID, a channel URL, or an `@handle`, and check the API key and quota.",
                 flags: MessageFlags.Ephemeral,
             });
         }

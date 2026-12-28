@@ -20,6 +20,7 @@ const uploadsPlaylistRequests = new Map<string, Promise<string>>();
 export const YOUTUBE_SETUP_MESSAGE_MODAL_ID = "youtube-alert-setup-message";
 const YOUTUBE_SETUP_MESSAGE_INPUT_ID = "youtube-alert-message-template";
 export const DEFAULT_YOUTUBE_UPLOAD_MESSAGE = "🎬 **{video_title}**\n🔗 {video_link}";
+const YOUTUBE_CHANNEL_ID_PATTERN = /^UC[A-Za-z0-9_-]{22}$/;
 
 type YoutubeApiError = {
     error?: {
@@ -30,6 +31,7 @@ type YoutubeApiError = {
 
 type YoutubeChannelListResponse = {
     items?: Array<{
+        id?: string;
         contentDetails?: {
             relatedPlaylists?: { uploads?: string };
         };
@@ -97,8 +99,8 @@ async function getUploadsPlaylistId(channelId: string): Promise<string> {
     const request = youtubeDataRequest<YoutubeChannelListResponse>(url)
         .then((response) => {
             const playlistId = response.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
-            if (!playlistId) {
-                throw new Error(`YouTube channel ${channelId} does not have an uploads playlist.`);
+            if (!response.items?.[0]?.id || !playlistId) {
+                throw new Error(`YouTube channel ${channelId} was not found or has no uploads playlist.`);
             }
             uploadsPlaylistCache.set(channelId, playlistId);
             return playlistId;
@@ -111,6 +113,53 @@ async function getUploadsPlaylistId(channelId: string): Promise<string> {
             uploadsPlaylistRequests.delete(channelId);
         }
     }
+}
+
+function getChannelLookup(input: string) {
+    const value = input.trim();
+    if (YOUTUBE_CHANNEL_ID_PATTERN.test(value)) return { parameter: "id", value };
+    if (value.startsWith("@") && value.length > 1) {
+        return { parameter: "forHandle", value: value.slice(1) };
+    }
+
+    try {
+        const urlInput = /^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `https://${value}`;
+        const url = new URL(urlInput);
+        if (!["youtube.com", "www.youtube.com", "m.youtube.com"].includes(url.hostname)) return null;
+        const channelMatch = url.pathname.match(/^\/channel\/(UC[A-Za-z0-9_-]{22})(?:\/.*)?$/);
+        if (channelMatch?.[1]) return { parameter: "id", value: channelMatch[1] };
+        const handleMatch = url.pathname.match(/^\/@([^/]+)(?:\/.*)?$/);
+        if (handleMatch?.[1]) return { parameter: "forHandle", value: decodeURIComponent(handleMatch[1]).replace(/^@/, "") };
+        const usernameMatch = url.pathname.match(/^\/user\/([^/]+)(?:\/.*)?$/);
+        if (usernameMatch?.[1]) return { parameter: "forUsername", value: decodeURIComponent(usernameMatch[1]) };
+        return null;
+    } catch {
+        return null;
+    }
+}
+
+export async function resolveYoutubeChannelId(input: string): Promise<string> {
+    const lookup = getChannelLookup(input);
+    if (!lookup) {
+        throw new Error("Enter a channel ID, a youtube.com/channel/... or youtube.com/@handle URL, or an @handle.");
+    }
+    if (lookup.parameter === "id") {
+        await getUploadsPlaylistId(lookup.value);
+        return lookup.value;
+    }
+
+    const url = new URL("https://youtube.googleapis.com/youtube/v3/channels");
+    url.searchParams.set("part", "contentDetails");
+    url.searchParams.set(lookup.parameter, lookup.value);
+    const response = await youtubeDataRequest<YoutubeChannelListResponse>(url);
+    const channel = response.items?.[0];
+    const channelId = channel?.id;
+    const playlistId = channel?.contentDetails?.relatedPlaylists?.uploads;
+    if (!channelId || !playlistId) {
+        throw new Error(`YouTube channel was not found for ${input}.`);
+    }
+    uploadsPlaylistCache.set(channelId, playlistId);
+    return channelId;
 }
 
 export function youtubeUploadSetupMessageModal() {

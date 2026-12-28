@@ -473,7 +473,7 @@ Emoji resolution supports:
 Users can configure one YouTube upload alert in one server with:
 
 ```text
-/youtube-alert setup youtube_channel:<UC channel ID> destination:<text channel>
+/youtube-alert setup youtube_channel:<UC ID, channel URL, or @handle> destination:<text channel>
 /youtube-alert status
 /youtube-alert message template:<notification template>
 /youtube-alert remove
@@ -489,7 +489,10 @@ quota rather than per-request billing: with five-minute polling, a unique
 monitored channel uses about 288 quota units per day, plus a one-time uploads
 playlist lookup per bot process. Restrict the API key to YouTube Data API v3 and
 keep it in the server environment. The setup command requires premium; removing
-or checking a setup does not. Customize the announcement with
+or checking a setup does not. Setup accepts a channel ID, a
+`youtube.com/channel/...` URL, a `youtube.com/@handle` URL, a legacy
+`youtube.com/user/...` URL, or a bare `@handle`; it resolves and verifies the
+channel before saving. Customize the announcement with
 `/youtube-alert message`; setup also opens an optional message editor, where
 leaving the field blank keeps the default. Use `{video_title}` and
 `{video_link}` as placeholders. Before posting, it checks the channel's message

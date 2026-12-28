@@ -16,6 +16,7 @@ type YoutubeApiError = {
 };
 type YoutubeChannelsResponse = {
     items?: Array<{
+        id?: string;
         contentDetails?: {
             relatedPlaylists?: { uploads?: string };
         };
@@ -29,16 +30,30 @@ type YoutubePlaylistItemsResponse = {
 };
 
 const CHANNEL_ID_PATTERN = /^UC[A-Za-z0-9_-]{22}$/;
-const DEFAULT_MESSAGE_TEMPLATE = "🎬 **{video_title}**\n🔗 {video_link}";
 
-function normalizeYoutubeChannelId(value: string) {
+function getChannelLookup(value: unknown) {
+    if (typeof value !== "string") return null;
     const input = value.trim();
-    if (CHANNEL_ID_PATTERN.test(input)) return input;
+    if (CHANNEL_ID_PATTERN.test(input)) return { parameter: "id", value: input };
+    if (input.startsWith("@") && input.length > 1) {
+        return { parameter: "forHandle", value: input.slice(1) };
+    }
 
     try {
-        const url = new URL(input);
+        const urlInput = /^[a-z][a-z\d+.-]*:\/\//i.test(input) ? input : `https://${input}`;
+        const url = new URL(urlInput);
         if (!["youtube.com", "www.youtube.com", "m.youtube.com"].includes(url.hostname)) return null;
-        return url.pathname.match(/^\/channel\/(UC[A-Za-z0-9_-]{22})\/?$/)?.[1] ?? null;
+        const channelMatch = url.pathname.match(/^\/channel\/(UC[A-Za-z0-9_-]{22})(?:\/.*)?$/);
+        if (channelMatch?.[1]) return { parameter: "id", value: channelMatch[1] };
+        const handleMatch = url.pathname.match(/^\/@([^/]+)(?:\/.*)?$/);
+        if (handleMatch?.[1]) {
+            return { parameter: "forHandle", value: decodeURIComponent(handleMatch[1]).replace(/^@/, "") };
+        }
+        const usernameMatch = url.pathname.match(/^\/user\/([^/]+)(?:\/.*)?$/);
+        if (usernameMatch?.[1]) {
+            return { parameter: "forUsername", value: decodeURIComponent(usernameMatch[1]) };
+        }
+        return null;
     } catch {
         return null;
     }
@@ -77,35 +92,38 @@ async function hasPremiumAccess(fastify: FastifyInstance, userId: string, guildI
     }));
 }
 
-async function getLatestVideoId(channelId: string) {
+async function youtubeDataRequest<T>(url: URL): Promise<T> {
     if (!env.YOUTUBE_API_KEY) throw new Error("YOUTUBE_API_NOT_CONFIGURED");
-    const channelUrl = new URL("https://youtube.googleapis.com/youtube/v3/channels");
-    channelUrl.searchParams.set("part", "contentDetails");
-    channelUrl.searchParams.set("id", channelId);
-    channelUrl.searchParams.set("key", env.YOUTUBE_API_KEY);
-    const channelResponse = await fetch(channelUrl, { signal: AbortSignal.timeout(10_000) });
-    if (!channelResponse.ok) {
-        const body = await channelResponse.json() as YoutubeApiError;
+    url.searchParams.set("key", env.YOUTUBE_API_KEY);
+    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) {
+        const body = await response.json() as YoutubeApiError;
         const reason = body.error?.errors?.map((error) => error.reason).filter(Boolean).join(", ");
-        throw new Error(`YouTube Data API channels.list failed${reason ? ` (${reason})` : ""}: ${body.error?.message ?? channelResponse.status}`);
+        throw new Error(`YouTube Data API returned HTTP ${response.status}${reason ? ` (${reason})` : ""}: ${body.error?.message ?? "request failed"}`);
     }
+    return response.json() as Promise<T>;
+}
 
-    const channelData = await channelResponse.json() as YoutubeChannelsResponse;
-    const uploadsPlaylistId = channelData.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
-    if (!uploadsPlaylistId) throw new Error("YouTube channel has no uploads playlist.");
+async function resolveYoutubeChannel(input: string) {
+    const lookup = getChannelLookup(input);
+    if (!lookup) throw new Error("INVALID_YOUTUBE_CHANNEL_INPUT");
+    const url = new URL("https://youtube.googleapis.com/youtube/v3/channels");
+    url.searchParams.set("part", "contentDetails");
+    url.searchParams.set(lookup.parameter, lookup.value);
+    const response = await youtubeDataRequest<YoutubeChannelsResponse>(url);
+    const channel = response.items?.[0];
+    const channelId = channel?.id;
+    const uploadsPlaylistId = channel?.contentDetails?.relatedPlaylists?.uploads;
+    if (!channelId || !uploadsPlaylistId) throw new Error("YOUTUBE_CHANNEL_NOT_FOUND");
+    return { channelId, uploadsPlaylistId };
+}
 
+async function getLatestVideoId(uploadsPlaylistId: string) {
     const playlistUrl = new URL("https://youtube.googleapis.com/youtube/v3/playlistItems");
     playlistUrl.searchParams.set("part", "snippet,contentDetails");
     playlistUrl.searchParams.set("playlistId", uploadsPlaylistId);
     playlistUrl.searchParams.set("maxResults", "1");
-    playlistUrl.searchParams.set("key", env.YOUTUBE_API_KEY);
-    const playlistResponse = await fetch(playlistUrl, { signal: AbortSignal.timeout(10_000) });
-    if (!playlistResponse.ok) {
-        const body = await playlistResponse.json() as YoutubeApiError;
-        const reason = body.error?.errors?.map((error) => error.reason).filter(Boolean).join(", ");
-        throw new Error(`YouTube Data API playlistItems.list failed${reason ? ` (${reason})` : ""}: ${body.error?.message ?? playlistResponse.status}`);
-    }
-    const playlistData = await playlistResponse.json() as YoutubePlaylistItemsResponse;
+    const playlistData = await youtubeDataRequest<YoutubePlaylistItemsResponse>(playlistUrl);
     return playlistData.items?.[0]?.contentDetails?.videoId
         ?? playlistData.items?.[0]?.snippet?.resourceId?.videoId
         ?? null;
@@ -113,18 +131,22 @@ async function getLatestVideoId(channelId: string) {
 
 function sendError(reply: FastifyReply, error: unknown, fallback: string) {
     const message = error instanceof Error ? error.message : "";
-    const status = message === "FORBIDDEN" ? 403
-        : message === "BOT_NOT_IN_GUILD" || message === "ALREADY_CONFIGURED_ELSEWHERE" ? 409
-            : message === "PREMIUM_REQUIRED" ? 403
-                : message === "YOUTUBE_API_NOT_CONFIGURED" ? 503
-                : 502;
-    const text = message === "FORBIDDEN" ? "Administrator permissions are required."
-        : message === "BOT_NOT_IN_GUILD" ? "The bot is not in this server."
-            : message === "ALREADY_CONFIGURED_ELSEWHERE" ? "Your YouTube alert is configured in another server. Remove it there before setting it up here."
-                    : message === "PREMIUM_REQUIRED" ? "YouTube upload alerts are a premium feature."
-                        : message === "YOUTUBE_API_NOT_CONFIGURED" ? "YouTube upload alerts are unavailable until the server configures a YouTube Data API key."
-                    : fallback;
-    return reply.code(status).send({ error: text });
+    if (message === "FORBIDDEN") return reply.code(403).send({ error: "Administrator permissions are required." });
+    if (message === "BOT_NOT_IN_GUILD") return reply.code(409).send({ error: "The bot is not in this server." });
+    if (message === "ALREADY_CONFIGURED_ELSEWHERE") {
+        return reply.code(409).send({ error: "Your YouTube alert is configured in another server. Remove it there before setting it up here." });
+    }
+    if (message === "PREMIUM_REQUIRED") return reply.code(403).send({ error: "YouTube upload alerts are a premium feature." });
+    if (message === "YOUTUBE_API_NOT_CONFIGURED") {
+        return reply.code(503).send({ error: "YouTube upload alerts are unavailable until the server configures a YouTube Data API key." });
+    }
+    if (message === "INVALID_YOUTUBE_CHANNEL_INPUT") {
+        return reply.code(400).send({ error: "Enter a UC... channel ID, a channel URL, or an @handle." });
+    }
+    if (message === "YOUTUBE_CHANNEL_NOT_FOUND") {
+        return reply.code(400).send({ error: "No YouTube channel was found for that input." });
+    }
+    return reply.code(502).send({ error: fallback });
 }
 
 export default async function youtubeUploadRoutes(fastify: FastifyInstance) {
@@ -146,11 +168,11 @@ export default async function youtubeUploadRoutes(fastify: FastifyInstance) {
             const { guildId } = request.params;
             await requireAdministrator(fastify, guildId, request.user.accessToken);
 
-            const youtubeChannelId = normalizeYoutubeChannelId(request.body?.youtubeChannelId ?? "");
+            const channelInput = request.body?.youtubeChannelId ?? "";
             const channelId = request.body?.channelId?.trim();
             const messageTemplate = request.body?.messageTemplate;
-            if (!youtubeChannelId) {
-                return reply.code(400).send({ error: "Enter a YouTube channel ID or a youtube.com/channel/UC... URL." });
+            if (!getChannelLookup(channelInput)) {
+                return reply.code(400).send({ error: "Enter a UC... channel ID, a channel URL, or an @handle." });
             }
             if (!channelId || !validMessageTemplate(messageTemplate)) {
                 return reply.code(400).send({ error: "Choose a destination channel and enter a message template that fits Discord's 2,000-character limit." });
@@ -170,8 +192,12 @@ export default async function youtubeUploadRoutes(fastify: FastifyInstance) {
             });
             if (existing && existing.guildId !== guildId) throw new Error("ALREADY_CONFIGURED_ELSEWHERE");
 
+            const resolvedChannel = await resolveYoutubeChannel(channelInput);
+            const youtubeChannelId = resolvedChannel.channelId;
             const youtubeChannelChanged = existing?.youtubeChannelId !== youtubeChannelId;
-            const lastVideoId = youtubeChannelChanged ? await getLatestVideoId(youtubeChannelId) : existing.lastVideoId;
+            const lastVideoId = youtubeChannelChanged
+                ? await getLatestVideoId(resolvedChannel.uploadsPlaylistId)
+                : existing.lastVideoId;
             const subscription = existing
                 ? await fastify.prisma.youtubeUploadSubscription.update({
                     where: { id: existing.id },

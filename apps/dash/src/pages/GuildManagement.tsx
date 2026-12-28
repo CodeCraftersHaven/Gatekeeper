@@ -748,8 +748,8 @@ export function GuildManagement() {
                                     <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
                                         <h2 className="font-semibold text-white">{youtubeSubscription ? "Edit your YouTube alert" : "Set up a YouTube alert"}</h2>
                                         <p className="mt-1 text-sm text-slate-400">Choose a YouTube channel and where new uploads should be posted. Each user can configure alerts in one server.</p>
-                                        <label className="mt-4 block text-sm text-slate-300">YouTube channel ID or channel URL
-                                            <input value={youtubeSetup.youtubeChannelId} onChange={(event) => setYoutubeSetup((current) => ({ ...current, youtubeChannelId: event.target.value }))} placeholder="UC… or youtube.com/channel/UC…" className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-white" />
+                                        <label className="mt-4 block text-sm text-slate-300">YouTube channel ID, URL, or handle
+                                            <input value={youtubeSetup.youtubeChannelId} onChange={(event) => setYoutubeSetup((current) => ({ ...current, youtubeChannelId: event.target.value }))} placeholder="UC…, youtube.com/@handle, or @handle" className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-white" />
                                         </label>
                                         <label className="mt-4 block text-sm text-slate-300">Destination channel
                                             <select value={youtubeSetup.channelId} onChange={(event) => setYoutubeSetup((current) => ({ ...current, channelId: event.target.value }))} className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white">
