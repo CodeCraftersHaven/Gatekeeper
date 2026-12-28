@@ -1,11 +1,24 @@
 import type { PrismaClient } from "@prisma/client";
 import { XMLParser } from "fast-xml-parser";
-import { BaseGuildTextChannel, type Client, type Message } from "discord.js";
-import { isOwner } from "./premium.js";
+import {
+    BaseGuildTextChannel,
+    LabelBuilder,
+    MessageFlags,
+    ModalBuilder,
+    TextInputBuilder,
+    TextInputStyle,
+    type Client,
+    type Message,
+    type ModalSubmitInteraction,
+} from "discord.js";
+import { hasPremiumAccess, isOwner } from "./premium.js";
 
 const POLL_INTERVAL_MS = 5 * 60 * 1000;
 const parser = new XMLParser({ ignoreAttributes: false, trimValues: true });
 const YOUTUBE_URL_PATTERN = /https?:\/\/[^\s<>"']+/gi;
+export const YOUTUBE_SETUP_MESSAGE_MODAL_ID = "youtube-alert-setup-message";
+const YOUTUBE_SETUP_MESSAGE_INPUT_ID = "youtube-alert-message-template";
+export const DEFAULT_YOUTUBE_UPLOAD_MESSAGE = "🎬 **{video_title}**\n🔗 {video_link}";
 
 type FeedEntry = {
     "yt:videoId"?: string;
@@ -23,6 +36,100 @@ export type YoutubeVideo = {
     title: string;
     url: string;
 };
+
+export function formatYoutubeUploadMessage(template: string, video: YoutubeVideo) {
+    return template
+        .replaceAll("{video_title}", video.title)
+        .replaceAll("{video_link}", video.url);
+}
+
+export function isValidYoutubeUploadMessageTemplate(template: string) {
+    if (!template.trim() || template.length > 2000) return false;
+    return formatYoutubeUploadMessage(template, {
+        id: "preview",
+        title: "\u{1F600}".repeat(100),
+        url: "https://www.youtube.com/watch?v=XXXXXXXXXXX",
+    }).length <= 2000;
+}
+
+export function youtubeUploadSetupMessageModal() {
+    return new ModalBuilder()
+        .setCustomId(YOUTUBE_SETUP_MESSAGE_MODAL_ID)
+        .setTitle("Customize upload message")
+        .addLabelComponents(
+            new LabelBuilder()
+                .setLabel("Notification message (optional)")
+                .setDescription("Use {video_title} and {video_link}; leave blank for the default.")
+                .setTextInputComponent(
+                    new TextInputBuilder()
+                        .setCustomId(YOUTUBE_SETUP_MESSAGE_INPUT_ID)
+                        .setStyle(TextInputStyle.Paragraph)
+                        .setRequired(false)
+                        .setMaxLength(2000)
+                        .setPlaceholder("Leave blank for the default message"),
+                ),
+        );
+}
+
+export async function handleYoutubeUploadSetupMessage(
+    interaction: ModalSubmitInteraction,
+    prisma: PrismaClient,
+) {
+    if (interaction.customId !== YOUTUBE_SETUP_MESSAGE_MODAL_ID) return false;
+    if (!interaction.inGuild() || !interaction.guildId) {
+        await interaction.reply({
+            content: "This setup can only be completed in a server.",
+            flags: MessageFlags.Ephemeral,
+        });
+        return true;
+    }
+
+    if (!(await hasPremiumAccess(prisma, interaction.user.id, interaction.guildId))) {
+        await interaction.reply({
+            content: "YouTube upload alerts are a premium feature. Use `/premium subscribe` to get premium.",
+            flags: MessageFlags.Ephemeral,
+        });
+        return true;
+    }
+
+    const subscription = await prisma.youtubeUploadSubscription.findUnique({
+        where: { userId: interaction.user.id },
+    });
+    if (!subscription || subscription.guildId !== interaction.guildId) {
+        await interaction.reply({
+            content: "Your YouTube upload alert setup could not be found in this server. Run `/youtube-alert setup` again.",
+            flags: MessageFlags.Ephemeral,
+        });
+        return true;
+    }
+
+    const enteredTemplate = interaction.fields.getTextInputValue(YOUTUBE_SETUP_MESSAGE_INPUT_ID).trim();
+    if (enteredTemplate && !isValidYoutubeUploadMessageTemplate(enteredTemplate)) {
+        await interaction.reply({
+            content: "That message template would exceed Discord's 2,000-character limit after the title and link are inserted.",
+            flags: MessageFlags.Ephemeral,
+        });
+        return true;
+    }
+
+    const savedSubscription = enteredTemplate
+        ? await prisma.youtubeUploadSubscription.update({
+            where: { id: subscription.id },
+            data: { messageTemplate: enteredTemplate },
+        })
+        : subscription;
+    const preview = formatYoutubeUploadMessage(savedSubscription.messageTemplate, {
+        id: "preview",
+        title: "A new video from the channel",
+        url: "https://www.youtube.com/watch?v=abcdefghijk",
+    });
+    await interaction.reply({
+        embeds: [{ title: "YouTube upload alert is ready", description: preview }],
+        allowedMentions: { parse: [] },
+        flags: MessageFlags.Ephemeral,
+    });
+    return true;
+}
 
 function getYoutubeVideoId(rawUrl: string) {
     const cleanUrl = rawUrl.replace(/[.,!?;:)\]}]+$/u, "");
@@ -175,7 +282,7 @@ export function startYoutubeUploadWatcher(client: Client, prisma: PrismaClient) 
                         }
 
                         await postedVideos.channel.send({
-                            content: `📹 **${video.title}**\n${video.url}`,
+                            content: formatYoutubeUploadMessage(subscription.messageTemplate, video),
                             allowedMentions: { parse: [] },
                         });
                         postedVideos.videoIds.add(video.id);

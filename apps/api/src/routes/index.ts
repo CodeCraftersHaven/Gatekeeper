@@ -7,6 +7,7 @@ import economyRoutes from "./economy.js";
 import stickyRoutes from "./sticky.js";
 import containerRoutes from "./containers.js";
 import premiumRoutes from "./premium.js";
+import youtubeUploadRoutes from "./youtube-uploads.js";
 
 export default async function router(
     fastify: FastifyInstance,
@@ -19,4 +20,5 @@ export default async function router(
     await fastify.register(stickyRoutes, { prefix: "/guilds" });
     await fastify.register(containerRoutes, { prefix: "/guilds" });
     await fastify.register(premiumRoutes, { prefix: "/premium" });
+    await fastify.register(youtubeUploadRoutes, { prefix: "/guilds" });
 }

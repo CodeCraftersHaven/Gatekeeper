@@ -1,7 +1,14 @@
 import { commandModule, CommandType } from "@sern/handler";
 import { Prisma } from "@gatekeeper/database";
 import { ApplicationCommandOptionType, ChannelType, MessageFlags, PermissionFlagsBits } from "discord.js";
-import { getYoutubeUploads, hasPremiumAccess } from "#utils";
+import {
+    DEFAULT_YOUTUBE_UPLOAD_MESSAGE,
+    formatYoutubeUploadMessage,
+    getYoutubeUploads,
+    hasPremiumAccess,
+    isValidYoutubeUploadMessageTemplate,
+    youtubeUploadSetupMessageModal,
+} from "#utils";
 
 const CHANNEL_ID_PATTERN = /^UC[A-Za-z0-9_-]{22}$/;
 
@@ -47,6 +54,21 @@ export default commandModule({
             name: "status",
             description: "Show your upload alert setup in this server.",
             type: ApplicationCommandOptionType.Subcommand,
+        },
+        {
+            name: "message",
+            description: "Edit the notification message for new uploads.",
+            type: ApplicationCommandOptionType.Subcommand,
+            options: [
+                {
+                    name: "template",
+                    description: "Message using {video_title} and {video_link}.",
+                    type: ApplicationCommandOptionType.String,
+                    required: true,
+                    min_length: 1,
+                    max_length: 2000,
+                },
+            ],
         },
         {
             name: "remove",
@@ -98,6 +120,38 @@ export default commandModule({
         if (!(await hasPremiumAccess(prisma, ctx.user.id, ctx.guild.id))) {
             return ctx.reply({
                 content: "YouTube upload alerts are a premium feature. Use `/premium subscribe` to get premium.",
+                flags: MessageFlags.Ephemeral,
+            });
+        }
+
+        if (subcommand === "message") {
+            if (!existing || existing.guildId !== ctx.guild.id) {
+                return ctx.reply({
+                    content: "Set up a YouTube upload alert in this server before editing its message.",
+                    flags: MessageFlags.Ephemeral,
+                });
+            }
+
+            const template = ctx.options.getString("template", true);
+            if (!isValidYoutubeUploadMessageTemplate(template)) {
+                return ctx.reply({
+                    content: "That message template would exceed Discord's 2,000-character limit after the title and link are inserted.",
+                    flags: MessageFlags.Ephemeral,
+                });
+            }
+
+            await prisma.youtubeUploadSubscription.update({
+                where: { id: existing.id },
+                data: { messageTemplate: template },
+            });
+            const preview = formatYoutubeUploadMessage(template, {
+                id: "preview",
+                title: "A new video from the channel",
+                url: "https://www.youtube.com/watch?v=abcdefghijk",
+            });
+            return ctx.reply({
+                embeds: [{ title: "YouTube notification message saved", description: preview }],
+                allowedMentions: { parse: [] },
                 flags: MessageFlags.Ephemeral,
             });
         }
@@ -163,6 +217,7 @@ export default commandModule({
                     channelId: destination.id,
                     youtubeChannelId,
                     lastVideoId: latestVideoId,
+                    messageTemplate: DEFAULT_YOUTUBE_UPLOAD_MESSAGE,
                 },
             });
         } else {
@@ -173,6 +228,7 @@ export default commandModule({
                         guildId: ctx.guild.id,
                         channelId: destination.id,
                         youtubeChannelId,
+                        messageTemplate: DEFAULT_YOUTUBE_UPLOAD_MESSAGE,
                         lastVideoId: latestVideoId,
                     },
                 });
@@ -187,9 +243,6 @@ export default commandModule({
             }
         }
 
-        return ctx.reply({
-            content: `YouTube uploads from \`${youtubeChannelId}\` will be posted in <#${destination.id}>. New uploads will be picked up within five minutes.`,
-            flags: MessageFlags.Ephemeral,
-        });
+        return ctx.interaction.showModal(youtubeUploadSetupMessageModal());
     },
 });

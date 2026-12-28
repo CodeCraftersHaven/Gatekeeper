@@ -475,17 +475,28 @@ Users can configure one YouTube upload alert in one server with:
 ```text
 /youtube-alert setup youtube_channel:<UC channel ID> destination:<text channel>
 /youtube-alert status
+/youtube-alert message template:<notification template>
 /youtube-alert remove
 ```
 
 The bot polls YouTube's public channel feed every five minutes and posts new
 videos to the selected channel. The setup command requires premium; removing
-or checking a setup does not. Before posting, it checks the channel's message
+or checking a setup does not. Customize the announcement with
+`/youtube-alert message`; setup also opens an optional message editor, where
+leaving the field blank keeps the default. Use `{video_title}` and
+`{video_link}` as placeholders.
+Before posting, it checks the channel's message
 history for the video link, regardless of who posted it. The bot needs view,
 read-history, and send-message permissions in the destination channel. A user
 must remove an existing setup before
 configuring alerts in another server. Bot owners listed in `OWNER_IDS` bypass
 the premium check.
+
+Server administrators can also create or edit their own alert setup from the
+YouTube Upload Alerts page in the dashboard. The notification template supports
+`{video_title}` and `{video_link}` placeholders, and the dashboard previews the
+rendered message before saving. Mentions in custom messages are not allowed to
+ping members.
 
 Premium access supports personal subscriptions and guild subscriptions.
 Personal subscriptions grant access to the subscribing user; guild subscriptions

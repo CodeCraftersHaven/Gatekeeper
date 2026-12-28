@@ -25,10 +25,15 @@ import {
     createStickyMessage,
     updateStickyMessage,
     deleteStickyMessage,
+    deleteYoutubeUploadSetup,
+    getYoutubeUploadSetup,
+    saveYoutubeUploadSetup,
+    type YoutubeUploadSetup,
 } from "../lib/api";
 
 const defaultWelcomeBackgroundUrl = "https://i.imgur.com/Elc3vro.png";
 const stickyEmbedTitle = "Sticky Message";
+const defaultYoutubeMessageTemplate = "🎬 **{video_title}**\n🔗 {video_link}";
 
 const channelFields: Array<{ key: keyof GuildSettings; label: string; description: string }> = [
     { key: "welcomeC", label: "Welcome messages", description: "Where new member welcome messages are sent." },
@@ -85,6 +90,11 @@ const systemGroups = {
     stickies: {
         label: "Sticky messages",
         description: "Keep multiple channel reminders visible as conversations move on.",
+        fields: [] as Array<keyof GuildSettings>,
+    },
+    youtubeUploads: {
+        label: "YouTube upload alerts",
+        description: "Set up YouTube upload notifications and customize their message.",
         fields: [] as Array<keyof GuildSettings>,
     },
     reactionRoles: {
@@ -217,6 +227,13 @@ export function GuildManagement() {
     const [stickyMessages, setStickyMessages] = useState<StickyMessage[]>([]);
     const [stickyDraft, setStickyDraft] = useState<StickyDraft>({ channelId: "", mode: "Text", content: "", title: "", description: "", color: "#5865F2" });
     const [stickySaving, setStickySaving] = useState(false);
+    const [youtubeSetup, setYoutubeSetup] = useState({
+        channelId: "",
+        youtubeChannelId: "",
+        messageTemplate: defaultYoutubeMessageTemplate,
+    });
+    const [youtubeSubscription, setYoutubeSubscription] = useState<YoutubeUploadSetup | null>(null);
+    const [youtubeLoading, setYoutubeLoading] = useState(false);
 
     useEffect(() => {
         if (!guildId) return;
@@ -294,6 +311,30 @@ export function GuildManagement() {
             .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load sticky messages."));
     }, [guildId, activeSystem, channels]);
 
+    useEffect(() => {
+        if (!guildId || activeSystem !== "youtubeUploads") return;
+        setYoutubeLoading(true);
+        getYoutubeUploadSetup(guildId)
+            .then(({ subscription }) => {
+                setYoutubeSubscription(subscription);
+                if (subscription?.guildId === guildId) {
+                    setYoutubeSetup({
+                        channelId: subscription.channelId,
+                        youtubeChannelId: subscription.youtubeChannelId,
+                        messageTemplate: subscription.messageTemplate,
+                    });
+                } else if (!subscription) {
+                    setYoutubeSetup({
+                        channelId: channels.find((channel) => channel.type === 0 || channel.type === 5)?.id ?? "",
+                        youtubeChannelId: "",
+                        messageTemplate: defaultYoutubeMessageTemplate,
+                    });
+                }
+            })
+            .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load YouTube upload setup."))
+            .finally(() => setYoutubeLoading(false));
+    }, [guildId, activeSystem, channels]);
+
     const welcomeBackgroundUrl = settings.welcomeBackgroundUrl?.trim() || defaultWelcomeBackgroundUrl;
     const previewBackgroundUrl = backgroundImageFailed ? defaultWelcomeBackgroundUrl : welcomeBackgroundUrl;
     const previewAvatarUrl = user ? avatarUrl(user) : "https://cdn.discordapp.com/embed/avatars/0.png";
@@ -309,6 +350,9 @@ export function GuildManagement() {
     const welcomePreviewMessage = (botWelcomeMessages[0]?.trim() || `👋 Welcome to ${guildName || "your server"}, {member}`)
         .replaceAll("{guild}", guildName || "your server")
         .replaceAll("{member}", `@${user?.username || "new-member"}`);
+    const youtubePreviewMessage = youtubeSetup.messageTemplate
+        .replaceAll("{video_title}", "A new video from the channel")
+        .replaceAll("{video_link}", "https://www.youtube.com/watch?v=abcdefghijk");
     if (unauthorized) return <Unauthorized />;
 
     const updateSetting = (key: keyof GuildSettings, value: string | boolean | number) => {
@@ -318,6 +362,10 @@ export function GuildManagement() {
 
     const save = async () => {
         if (!guildId) return;
+        if (activeSystem === "youtubeUploads") {
+            await saveYoutubeSetup();
+            return;
+        }
         setSaving(true);
         setError(null);
         setNotice(null);
@@ -367,6 +415,49 @@ export function GuildManagement() {
             setError(err instanceof ApiError ? err.message : "Failed to save sticky message.");
         } finally {
             setStickySaving(false);
+        }
+    };
+
+    const saveYoutubeSetup = async () => {
+        if (!guildId) return;
+        if (youtubeSubscription && youtubeSubscription.guildId !== guildId) return;
+        setSaving(true);
+        setError(null);
+        setNotice(null);
+        try {
+            const { subscription } = await saveYoutubeUploadSetup(guildId, youtubeSetup);
+            setYoutubeSubscription(subscription);
+            setYoutubeSetup({
+                channelId: subscription.channelId,
+                youtubeChannelId: subscription.youtubeChannelId,
+                messageTemplate: subscription.messageTemplate,
+            });
+            setNotice("YouTube upload alert saved.");
+        } catch (err) {
+            setError(err instanceof ApiError ? err.message : "Failed to save YouTube upload setup.");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const removeYoutubeSetup = async () => {
+        if (!guildId || !window.confirm("Remove your YouTube upload alert from this server?")) return;
+        setSaving(true);
+        setError(null);
+        setNotice(null);
+        try {
+            await deleteYoutubeUploadSetup(guildId);
+            setYoutubeSubscription(null);
+            setYoutubeSetup({
+                channelId: channels.find((channel) => channel.type === 0 || channel.type === 5)?.id ?? "",
+                youtubeChannelId: "",
+                messageTemplate: defaultYoutubeMessageTemplate,
+            });
+            setNotice("YouTube upload alert removed.");
+        } catch (err) {
+            setError(err instanceof ApiError ? err.message : "Failed to remove YouTube upload setup.");
+        } finally {
+            setSaving(false);
         }
     };
 
@@ -488,8 +579,8 @@ export function GuildManagement() {
                                 <p className="mt-2 text-slate-400">{activeSystem ? systemGroups[activeSystem].description : "Configure Gatekeeper systems and the channels they use."}</p>
                             </div>
                             <div className="flex flex-wrap justify-end gap-3">
-                                {activeSystem && <button type="button" onClick={() => void disableSystem()} disabled={saving} className="rounded-lg border border-red-400/40 px-5 py-2.5 text-sm font-semibold text-red-300 transition hover:border-red-300 hover:text-red-200 disabled:cursor-wait disabled:opacity-60">Disable system</button>}
-                                <button type="button" onClick={() => void save()} disabled={saving} className="rounded-lg bg-discord-green px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-discord-green/90 disabled:cursor-wait disabled:opacity-60">
+                                {activeSystem && activeSystem !== "youtubeUploads" && <button type="button" onClick={() => void disableSystem()} disabled={saving} className="rounded-lg border border-red-400/40 px-5 py-2.5 text-sm font-semibold text-red-300 transition hover:border-red-300 hover:text-red-200 disabled:cursor-wait disabled:opacity-60">Disable system</button>}
+                                <button type="button" onClick={() => void save()} disabled={saving || (activeSystem === "youtubeUploads" && (youtubeLoading || Boolean(youtubeSubscription && youtubeSubscription.guildId !== guildId)))} className="rounded-lg bg-discord-green px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-discord-green/90 disabled:cursor-wait disabled:opacity-60">
                                     {saving ? "Saving…" : "Save changes"}
                                 </button>
                             </div>
@@ -508,7 +599,7 @@ export function GuildManagement() {
                             ))}
                         </section>}
 
-                        {activeSystem && activeSystem !== "reactionRoles" && activeSystem !== "stickies" && <section className="mt-8 grid gap-5 md:grid-cols-2">
+                        {activeSystem && activeSystem !== "reactionRoles" && activeSystem !== "stickies" && activeSystem !== "youtubeUploads" && <section className="mt-8 grid gap-5 md:grid-cols-2">
                             {channelFields.filter((field) => systemGroups[activeSystem].fields.includes(field.key)).map((field) => (
                                 <label key={field.key} className="rounded-2xl border border-white/10 bg-white/5 p-5">
                                     <span className="block font-semibold text-white">{field.label}</span>
@@ -645,6 +736,40 @@ export function GuildManagement() {
                                     <div className="flex shrink-0 gap-3"><button type="button" onClick={() => setStickyDraft({ id: sticky.id, channelId: sticky.channelId, mode: sticky.mode, content: sticky.content, title: sticky.title, description: sticky.description, color: sticky.color })} className="text-sm font-semibold text-discord-green hover:text-white">Edit</button><button type="button" onClick={() => void removeSticky(sticky.id)} className="text-sm font-semibold text-red-300 hover:text-red-200">Delete</button></div>
                                 </div>)}</div> : <p className="mt-2 text-sm text-slate-400">No sticky messages configured.</p>}
                             </div>
+                        </section>}
+
+                        {activeSystem === "youtubeUploads" && <section className="mt-8 space-y-5">
+                            {youtubeLoading ? <div className="flex items-center gap-3 py-8 text-slate-400"><Spinner /> Loading YouTube alert setup…</div> : youtubeSubscription && youtubeSubscription.guildId !== guildId ? (
+                                <div className="rounded-2xl border border-amber-400/20 bg-amber-400/10 p-5 text-sm text-amber-100">
+                                    Your YouTube alert is already configured in another server ({youtubeSubscription.guildId}). Remove it there before setting it up here.
+                                </div>
+                            ) : <>
+                                <div className="grid gap-5 lg:grid-cols-2">
+                                    <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+                                        <h2 className="font-semibold text-white">{youtubeSubscription ? "Edit your YouTube alert" : "Set up a YouTube alert"}</h2>
+                                        <p className="mt-1 text-sm text-slate-400">Choose a YouTube channel and where new uploads should be posted. Each user can configure alerts in one server.</p>
+                                        <label className="mt-4 block text-sm text-slate-300">YouTube channel ID or channel URL
+                                            <input value={youtubeSetup.youtubeChannelId} onChange={(event) => setYoutubeSetup((current) => ({ ...current, youtubeChannelId: event.target.value }))} placeholder="UC… or youtube.com/channel/UC…" className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-white" />
+                                        </label>
+                                        <label className="mt-4 block text-sm text-slate-300">Destination channel
+                                            <select value={youtubeSetup.channelId} onChange={(event) => setYoutubeSetup((current) => ({ ...current, channelId: event.target.value }))} className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white">
+                                                <option value="">Choose a channel</option>
+                                                {channels.filter((channel) => channel.type === 0 || channel.type === 5).map((channel) => <option key={channel.id} value={channel.id}>{channelOptionLabel(channel)}</option>)}
+                                            </select>
+                                        </label>
+                                        <label className="mt-4 block text-sm text-slate-300">Notification message
+                                            <textarea value={youtubeSetup.messageTemplate} onChange={(event) => setYoutubeSetup((current) => ({ ...current, messageTemplate: event.target.value }))} maxLength={2000} rows={5} className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 font-mono text-sm text-white" />
+                                        </label>
+                                        <p className="mt-2 text-xs leading-5 text-slate-400">Use <code className="text-discord-green">{"{video_title}"}</code> and <code className="text-discord-green">{"{video_link}"}</code> where you want the new upload&apos;s title and link. Mentions in the message will not ping members.</p>
+                                        {youtubeSubscription && <button type="button" onClick={() => void removeYoutubeSetup()} disabled={saving} className="mt-5 rounded-lg border border-red-400/40 px-4 py-2.5 text-sm font-semibold text-red-300 hover:border-red-300 disabled:opacity-60">Remove alert setup</button>}
+                                    </div>
+
+                                    <div className="overflow-hidden self-start rounded-2xl border border-[#1e1f22] bg-[#313338] text-[#dbdee1] shadow-xl">
+                                        <div className="flex items-center gap-2 border-b border-[#1e1f22] bg-[#2b2d31] px-4 py-3"><span className="text-xl text-[#949ba4]">#</span><span className="font-semibold text-white">{channels.find((channel) => channel.id === youtubeSetup.channelId)?.name || "youtube-alerts"}</span><span className="ml-auto text-xs text-[#949ba4]">Live preview</span></div>
+                                        <div className="flex gap-3 p-5"><div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#5865f2] font-bold text-white">G</div><div className="min-w-0"><div className="flex items-center gap-2"><span className="font-semibold text-white">Gatekeeper</span><span className="rounded bg-[#5865f2] px-1 py-0.5 text-[0.65rem] font-semibold text-white">BOT</span></div><p className="mt-2 whitespace-pre-wrap break-words text-sm text-[#dbdee1]">{youtubePreviewMessage || <span className="text-[#949ba4]">Your message preview will appear here.</span>}</p></div></div>
+                                    </div>
+                                </div>
+                            </>}
                         </section>}
 
                         {activeSystem === "birthdays" && <section className="mt-5 rounded-2xl border border-white/10 bg-white/5 p-5">

@@ -128,6 +128,26 @@ export const updateStickyMessage = (guildId: string, stickyId: string, sticky: O
 export const deleteStickyMessage = (guildId: string, stickyId: string) =>
   apiFetch<{ deleted: boolean }>(`/guilds/${guildId}/stickies/${stickyId}`, { method: "DELETE" });
 
+export type YoutubeUploadSetup = {
+  id: string;
+  userId: string;
+  guildId: string;
+  channelId: string;
+  youtubeChannelId: string;
+  messageTemplate: string;
+  lastVideoId: string | null;
+};
+export const getYoutubeUploadSetup = (guildId: string) =>
+  apiFetch<{ subscription: YoutubeUploadSetup | null }>(`/guilds/${guildId}/youtube-uploads`);
+export const saveYoutubeUploadSetup = (guildId: string, setup: Pick<YoutubeUploadSetup, "channelId" | "youtubeChannelId" | "messageTemplate">) =>
+  apiFetch<{ subscription: YoutubeUploadSetup }>(`/guilds/${guildId}/youtube-uploads`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(setup),
+  });
+export const deleteYoutubeUploadSetup = (guildId: string) =>
+  apiFetch<{ deleted: boolean }>(`/guilds/${guildId}/youtube-uploads`, { method: "DELETE" });
+
 // Container APIs
 export const getContainers = (guildId: string) => apiFetch<Container[]>(`/guilds/${guildId}/containers`);
 export const getContainer = (guildId: string, containerId: string) => apiFetch<Container>(`/guilds/${guildId}/containers/${containerId}`);
