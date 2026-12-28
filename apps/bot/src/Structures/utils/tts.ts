@@ -34,15 +34,28 @@ import {
     type Message,
     type StringSelectMenuInteraction,
     type VoiceChannel,
+    SeparatorSpacingSize,
 } from 'discord.js';
+import { env as GatekeeperEnv } from '@gatekeeper/config';
 
+const owners = GatekeeperEnv.OWNER_IDS.split(',').map(id => id.trim()).filter(Boolean);
 const MAX_SPOKEN_MESSAGE_LENGTH = 500;
 const MAX_QUEUED_MESSAGES = 20;
 const KOKORO_MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 const DEFAULT_SPEECH_SPEED = 175;
 const emojiPattern = /(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\p{Emoji_Modifier})?)*)/gu;
 
-type TtsVoiceId = 'af_heart' | 'af_bella' | 'am_michael' | 'bf_emma' | 'bm_george';
+type TtsVoiceId =
+    | 'af_heart'
+    | 'af_bella'
+    | 'am_michael'
+    | 'bf_emma'
+    | 'bm_george'
+    | 'af_nicole'
+    | 'af_sarah'
+    | 'am_fenrir'
+    | 'bf_isabella'
+    | 'bm_fable';
 
 export const ttsVoiceChoices: { name: string; value: TtsVoiceId }[] = [
     { name: 'US English — Heart (warm feminine voice)', value: 'af_heart' },
@@ -50,6 +63,11 @@ export const ttsVoiceChoices: { name: string; value: TtsVoiceId }[] = [
     { name: 'US English — Michael (masculine voice)', value: 'am_michael' },
     { name: 'UK English — Emma (feminine voice)', value: 'bf_emma' },
     { name: 'UK English — George (masculine voice)', value: 'bm_george' },
+    { name: 'US English — Nicole (feminine voice)', value: 'af_nicole' },
+    { name: 'US English — Sarah (feminine voice)', value: 'af_sarah' },
+    { name: 'US English — Fenrir (masculine voice)', value: 'am_fenrir' },
+    { name: 'UK English — Isabella (feminine voice)', value: 'bf_isabella' },
+    { name: 'UK English — Fable (masculine voice)', value: 'bm_fable' },
 ];
 
 type TtsSession = {
@@ -109,6 +127,7 @@ export async function startTtsSettingsCooldown(cooldowns: Cooldowns, guildId: st
         guildId,
         actionId: 'tts_settings',
     };
+    if (owners.includes(userId)) return { allowed: true as const, config };
     const result = await cooldowns.start(config);
     if (result === true) return { allowed: true as const, config };
     return {
@@ -147,6 +166,7 @@ export function buildTtsSettingsPanel(guildId: string, settings: TtsSpeechSettin
                 .setCustomId(`tts-settings:pitch:${guildId}`)
                 .setLabel('Change pitch')
                 .setStyle(ButtonStyle.Secondary)))
+        .addSeparatorComponents(new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Large))
         .addSectionComponents(section => section
             .addTextDisplayComponents(new TextDisplayBuilder().setContent('### Disconnect\nStop speaking and leave this voice channel.'))
             .setButtonAccessory(new ButtonBuilder()
