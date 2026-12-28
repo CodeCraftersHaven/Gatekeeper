@@ -1,0 +1,203 @@
+import type { PrismaClient } from "@prisma/client";
+import { XMLParser } from "fast-xml-parser";
+import { BaseGuildTextChannel, type Client, type Message } from "discord.js";
+import { isOwner } from "./premium.js";
+
+const POLL_INTERVAL_MS = 5 * 60 * 1000;
+const parser = new XMLParser({ ignoreAttributes: false, trimValues: true });
+const YOUTUBE_URL_PATTERN = /https?:\/\/[^\s<>"']+/gi;
+
+type FeedEntry = {
+    "yt:videoId"?: string;
+    title?: string;
+};
+
+type FeedResponse = {
+    feed?: {
+        entry?: FeedEntry | FeedEntry[];
+    };
+};
+
+export type YoutubeVideo = {
+    id: string;
+    title: string;
+    url: string;
+};
+
+function getYoutubeVideoId(rawUrl: string) {
+    const cleanUrl = rawUrl.replace(/[.,!?;:)\]}]+$/u, "");
+    try {
+        const url = new URL(cleanUrl);
+        const host = url.hostname.toLowerCase();
+        if (host === "youtu.be") return url.pathname.split("/").filter(Boolean)[0] ?? null;
+        if (
+            host !== "youtube.com" &&
+            !host.endsWith(".youtube.com") &&
+            host !== "youtube-nocookie.com" &&
+            !host.endsWith(".youtube-nocookie.com")
+        ) return null;
+
+        if (url.pathname === "/watch") return url.searchParams.get("v");
+        return url.pathname.match(/^\/(?:embed|live|shorts|v)\/([^/?#]+)/)?.[1] ?? null;
+    } catch {
+        return null;
+    }
+}
+
+function getMessageYoutubeVideoIds(message: Message) {
+    const text = [
+        message.content,
+        ...message.embeds.flatMap((embed) => [
+            embed.url ?? "",
+            embed.title ?? "",
+            embed.description ?? "",
+            embed.author?.url ?? "",
+            ...embed.fields.map((field) => field.value),
+        ]),
+    ].join("\n");
+
+    return [...text.matchAll(YOUTUBE_URL_PATTERN)]
+        .map(([url]) => getYoutubeVideoId(url))
+        .filter((id): id is string => id !== null);
+}
+
+async function getPostedYoutubeVideoIds(channel: BaseGuildTextChannel) {
+    const videoIds = new Set<string>();
+    let before: string | undefined;
+
+    while (true) {
+        const messages = await channel.messages.fetch({
+            limit: 100,
+            ...(before ? { before } : {}),
+        });
+        for (const message of messages.values()) {
+            for (const videoId of getMessageYoutubeVideoIds(message)) videoIds.add(videoId);
+        }
+
+        const oldestMessage = messages.last();
+        if (!oldestMessage || messages.size < 100) return videoIds;
+        before = oldestMessage.id;
+    }
+}
+
+export async function getYoutubeUploads(channelId: string): Promise<YoutubeVideo[]> {
+    const url = new URL("https://www.youtube.com/feeds/videos.xml");
+    url.searchParams.set("channel_id", channelId);
+
+    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) {
+        throw new Error(`YouTube upload feed returned HTTP ${response.status} for ${channelId}`);
+    }
+
+    const data = parser.parse(await response.text()) as FeedResponse;
+    const entries = data.feed?.entry;
+    if (!entries) return [];
+
+    return (Array.isArray(entries) ? entries : [entries])
+        .filter((entry): entry is FeedEntry & { "yt:videoId": string; title: string } =>
+            typeof entry["yt:videoId"] === "string" && typeof entry.title === "string"
+        )
+        .map((entry) => ({
+            id: entry["yt:videoId"],
+            title: entry.title,
+            url: `https://www.youtube.com/watch?v=${encodeURIComponent(entry["yt:videoId"])}`,
+        }));
+}
+
+export function startYoutubeUploadWatcher(client: Client, prisma: PrismaClient) {
+    let isChecking = false;
+
+    const checkUploads = async () => {
+        if (isChecking) return;
+        isChecking = true;
+
+        try {
+            const subscriptions = await prisma.youtubeUploadSubscription.findMany();
+            if (subscriptions.length === 0) return;
+
+            const activeEntitlements = await prisma.premiumEntitlement.findMany({
+                where: {
+                    active: true,
+                    OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+                },
+                select: { userId: true, guildId: true },
+            });
+            const entitledUsers = new Set(
+                activeEntitlements.flatMap(({ userId }) => userId ? [userId] : []),
+            );
+            const entitledGuilds = new Set(
+                activeEntitlements.flatMap(({ guildId }) => guildId ? [guildId] : []),
+            );
+            const postedVideosByChannel = new Map<
+                string,
+                { channel: BaseGuildTextChannel; videoIds: Set<string> }
+            >();
+
+            for (const subscription of subscriptions) {
+                if (
+                    !entitledUsers.has(subscription.userId) &&
+                    !entitledGuilds.has(subscription.guildId) &&
+                    !isOwner(subscription.userId)
+                ) continue;
+
+                try {
+                    const uploads = await getYoutubeUploads(subscription.youtubeChannelId);
+                    if (uploads.length === 0) continue;
+
+                    const latest = uploads[0];
+                    if (!latest) continue;
+                    const lastIndex = uploads.findIndex((video) => video.id === subscription.lastVideoId);
+                    const newUploads = !subscription.lastVideoId || lastIndex === -1
+                        ? [latest]
+                        : uploads.slice(0, lastIndex).reverse();
+                    if (newUploads.length === 0) continue;
+
+                    let postedVideos = postedVideosByChannel.get(subscription.channelId);
+                    if (!postedVideos) {
+                        const destination = await client.channels.fetch(subscription.channelId);
+                        if (!(destination instanceof BaseGuildTextChannel)) {
+                            throw new Error(`Configured YouTube alert destination ${subscription.channelId} is not a guild text channel`);
+                        }
+                        postedVideos = {
+                            channel: destination,
+                            videoIds: await getPostedYoutubeVideoIds(destination),
+                        };
+                        postedVideosByChannel.set(subscription.channelId, postedVideos);
+                    }
+
+                    for (const video of newUploads) {
+                        if (postedVideos.videoIds.has(video.id)) {
+                            await prisma.youtubeUploadSubscription.update({
+                                where: { id: subscription.id },
+                                data: { lastVideoId: video.id },
+                            });
+                            continue;
+                        }
+
+                        await postedVideos.channel.send({
+                            content: `📹 **${video.title}**\n${video.url}`,
+                            allowedMentions: { parse: [] },
+                        });
+                        postedVideos.videoIds.add(video.id);
+                        await prisma.youtubeUploadSubscription.update({
+                            where: { id: subscription.id },
+                            data: { lastVideoId: video.id },
+                        });
+                    }
+                } catch (error) {
+                    console.error(
+                        `[YouTubeUploads] Failed to check ${subscription.youtubeChannelId} for user ${subscription.userId}:`,
+                        error,
+                    );
+                }
+            }
+        } catch (error) {
+            console.error("[YouTubeUploads] Failed to poll YouTube uploads:", error);
+        } finally {
+            isChecking = false;
+        }
+    };
+
+    void checkUploads();
+    setInterval(() => void checkUploads(), POLL_INTERVAL_MS);
+}

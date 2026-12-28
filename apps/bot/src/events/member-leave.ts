@@ -21,6 +21,9 @@ export default eventModule({
     name: Events.GuildMemberRemove,
     execute: async member => {
         const [taskLogger, prisma] = Services('task-logger', 'prisma');
+        await prisma.youtubeUploadSubscription.deleteMany({
+            where: { userId: member.id, guildId: member.guild.id },
+        });
         const guild = await prisma.guild.findUnique({ where: { gID: member.guild.id } })
         await channelUpdater(member.guild);
 

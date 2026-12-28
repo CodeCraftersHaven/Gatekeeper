@@ -16,6 +16,7 @@ declare namespace NodeJS {
         GIT_ASKPASS:string
         BUN_INSTALL:string
         npm_node_execpath:string
+        CLAUDE_AGENT_SDK_VERSION:string
         SHLVL:string
         npm_config_noproxy:string
         HOME:string
@@ -23,6 +24,7 @@ declare namespace NodeJS {
         COPILOT_CLI_RUN_AS_NODE:string
         npm_package_json:string
         PYENV_SHELL:string
+        npm_package_engines_node:string
         SUDO_ASKPASS:string
         COPILOT_CLI:string
         npm_config_userconfig:string
@@ -53,6 +55,7 @@ declare namespace NodeJS {
         SSH_ASKPASS_REQUIRE:string
         GIT_CONFIG_VALUE_3:string
         npm_config_legacy_peer_deps:string
+        NoDefaultCurrentDirectoryInExePath:string
         DOTNET_BUNDLE_EXTRACT_BASE_DIR:string
         LS_COLORS:string
         npm_lifecycle_script:string

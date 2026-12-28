@@ -1,7 +1,7 @@
 import { IntegrationContextType, publishConfig } from '#plugins';
 import { commandModule, CommandType } from '@sern/handler';
 import { ApplicationCommandOptionType, ChannelType, MessageFlags, PermissionFlagsBits } from 'discord.js';
-import { connectTts, getTtsVoiceLabel, leaveTts, normalizeTtsVoice, ttsVoiceChoices, updateTtsSettings } from '#utils';
+import { connectTts, getTtsVoiceLabel, hasPremiumAccess, leaveTts, normalizeTtsVoice, ttsVoiceChoices, updateTtsSettings } from '#utils';
 
 export default commandModule({
     type: CommandType.Slash,
@@ -60,6 +60,16 @@ export default commandModule({
         }
 
         const subcommand = interaction.options.getSubcommand();
+        if (
+            subcommand !== 'leave' &&
+            !(await hasPremiumAccess(deps.prisma, interaction.user.id, interaction.guild.id))
+        ) {
+            return interaction.reply({
+                content: 'TTS is a premium feature. Use `/premium subscribe` to get access.',
+                flags: MessageFlags.Ephemeral
+            });
+        }
+
         if (subcommand === 'settings') {
             const voice = interaction.options.getString('voice')?.trim() ?? null;
             const speed = interaction.options.getInteger('speed');

@@ -199,6 +199,7 @@ model Guild {
     introC                   String          @default("")
     liveAlertChannelId       String?
     streamAccounts           StreamAccount[]
+    youtubeUploadSubscriptions YoutubeUploadSubscription[]
 }
 
 enum StreamPlatform {
@@ -225,6 +226,42 @@ model StreamAccount {
     @@index([platform])
 }
 
+
+model YoutubeUploadSubscription {
+    id               String   @id @default(cuid())
+    userId           String   @unique
+    guildId          String
+    channelId        String
+    youtubeChannelId String
+    lastVideoId      String?
+    createdAt        DateTime @default(now())
+    updatedAt        DateTime @updatedAt
+
+    guild Guild @relation(fields: [guildId], references: [gID], onDelete: Cascade)
+
+    @@index([guildId])
+}
+
+enum PremiumProvider {
+    DISCORD
+    STRIPE
+}
+
+model PremiumEntitlement {
+    id         String          @id @default(cuid())
+    userId     String?
+    guildId    String?
+    provider   PremiumProvider
+    externalId String
+    active     Boolean         @default(true)
+    expiresAt  DateTime?
+    createdAt  DateTime        @default(now())
+    updatedAt  DateTime        @updatedAt
+
+    @@unique([provider, externalId])
+    @@index([userId, active])
+    @@index([guildId, active])
+}
 model ServerStats {
     id                  Int    @id @default(dbgenerated("(floor(random() * (2147483647 - 1 + 1)) + 1)::int"))
     gID                 String @unique

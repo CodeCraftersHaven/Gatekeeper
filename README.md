@@ -468,6 +468,49 @@ Emoji resolution supports:
 - Name-based lookup
 - Correct Discord emoji mention formatting
 
+### Premium and YouTube Upload Alerts
+
+Users can configure one YouTube upload alert in one server with:
+
+```text
+/youtube-alert setup youtube_channel:<UC channel ID> destination:<text channel>
+/youtube-alert status
+/youtube-alert remove
+```
+
+The bot polls YouTube's public channel feed every five minutes and posts new
+videos to the selected channel. The setup command requires premium; removing
+or checking a setup does not. Before posting, it checks the channel's message
+history for the video link, regardless of who posted it. The bot needs view,
+read-history, and send-message permissions in the destination channel. A user
+must remove an existing setup before
+configuring alerts in another server. Bot owners listed in `OWNER_IDS` bypass
+the premium check.
+
+Premium access supports personal subscriptions and guild subscriptions.
+Personal subscriptions grant access to the subscribing user; guild subscriptions
+grant access to all members in that server. A user's YouTube alert setup is
+still limited to one server. `/premium status` checks access in the current
+server and `/premium subscribe provider:<Discord|Stripe>` starts a subscription.
+Discord subscriptions use the recurring subscription SKUs fetched from the
+Discord application. Stripe uses a recurring $0.50 USD
+Payment Link, configured as `STRIPE_PAYMENT_LINK_URL`, and the matching
+`STRIPE_PREMIUM_PRICE_ID`. Configure `STRIPE_SECRET_KEY` and
+`STRIPE_WEBHOOK_SECRET` as well, then register
+`https://<api-host>/api/premium/stripe/webhook` in Stripe for
+`checkout.session.completed`, `customer.subscription.updated`, and
+`customer.subscription.deleted`. Stripe checkout links include the Discord
+user reference used to grant and revoke premium access.
+
+These configuration values are optional for startup; the corresponding
+subscription provider reports as unavailable until configured. Apply the
+database schema and regenerate the Prisma client after deploying the feature:
+
+```sh
+npm run database:generate
+npm run database:db-push
+```
+
 ### Statistics and Channel Counters
 
 The bot tracks server statistics separately from guild configuration.

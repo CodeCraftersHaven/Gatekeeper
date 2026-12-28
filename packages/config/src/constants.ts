@@ -20,7 +20,15 @@ export const CONFIG_KEYS = [
     'KICK_BOT_USER_ID',
 ] as const;
 
+export const OPTIONAL_CONFIG_KEYS = [
+    'STRIPE_SECRET_KEY',
+    'STRIPE_WEBHOOK_SECRET',
+    'STRIPE_PAYMENT_LINK_URL',
+    'STRIPE_PREMIUM_PRICE_ID',
+] as const;
+
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
+export type OptionalConfigKey = (typeof OPTIONAL_CONFIG_KEYS)[number];
 
 export type Struct<T extends object> = {
     [P in keyof T]: (str: string) => T[P];

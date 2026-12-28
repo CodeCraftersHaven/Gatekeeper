@@ -27,3 +27,5 @@ export * from "./streams/watcher.js";
 export * from "./streams/statusRenderer.js";
 export * from "./adapters/Cooldowns.js";
 export * from './tts.js';
+export * from './premium.js';
+export * from './youtube-uploads.js';

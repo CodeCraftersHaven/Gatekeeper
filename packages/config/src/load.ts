@@ -6,12 +6,18 @@ import { Struct } from './constants.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-export function load<K extends string>(keys: readonly K[], path?: string, inject?: boolean): Record<K, string>;
+export function load<K extends string>(
+    keys: readonly K[],
+    path?: string,
+    inject?: boolean,
+    optionalKeys?: readonly string[],
+): Record<K, string>;
 export function load<T extends object>(struct: Struct<T>, path?: string, inject?: boolean): T;
 export function load(
     structOrKeys: Struct<any> | readonly string[],
     path: string = resolve(__dirname, `../../../.env`),
     inject: boolean = true,
+    optionalKeys: readonly string[] = [],
 ): any {
     const out: any = {};
 
@@ -40,6 +46,10 @@ export function load(
     if (Array.isArray(structOrKeys)) {
         for (const key of structOrKeys) {
             if (!(key in raw)) {
+                if (optionalKeys.includes(key)) {
+                    out[key] = process.env[key] ?? '';
+                    continue;
+                }
                 throw new Error(`Cannot map key '${key}': Key does not exist`);
             }
             out[key] = process.env[key] ?? raw[key];

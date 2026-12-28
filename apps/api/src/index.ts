@@ -2,6 +2,7 @@ import Fastify from "fastify";
 import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
 import jwt from "@fastify/jwt";
+import rawBody from "fastify-raw-body";
 import { env } from "@gatekeeper/config";
 import { prisma } from "@gatekeeper/database";
 import { checkBotHealth } from "./lib/discord.js";
@@ -26,6 +27,11 @@ fastify.decorate("prisma", prisma);
 await fastify.register(cookie);
 await fastify.register(jwt, { secret: env.JWT_SECRET });
 await fastify.register(authPlugin);
+await fastify.register(rawBody, {
+  encoding: false,
+  global: false,
+  runFirst: true,
+});
 
 fastify.get("/api/health", async () => {
   const databaseStartedAt = Date.now();
