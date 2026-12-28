@@ -1,7 +1,7 @@
 import { IntegrationContextType, publishConfig } from '#plugins';
 import { commandModule, CommandType } from '@sern/handler';
 import { ApplicationCommandOptionType, ChannelType, MessageFlags, PermissionFlagsBits } from 'discord.js';
-import { connectTts, getTtsVoiceLabel, hasPremiumAccess, leaveTts, normalizeTtsVoice, ttsVoiceChoices, updateTtsSettings } from '#utils';
+import { buildTtsSettingsPanel, connectTts, getTtsVoiceLabel, hasPremiumAccess, leaveTts, normalizeTtsVoice, setTtsSettingsPanelMessage, startTtsSettingsCooldown, ttsVoiceChoices, updateTtsSettings } from '#utils';
 
 export default commandModule({
     type: CommandType.Slash,
@@ -88,29 +88,40 @@ export default commandModule({
                 return interaction.reply({ content: 'Manage Server permission is required to change TTS settings.', flags: MessageFlags.Ephemeral });
             }
 
-            let settings = await deps.prisma.ttsSettings.upsert({
-                where: { guildId: interaction.guild.id },
-                update: changes,
-                create: { guildId: interaction.guild.id, ...changes },
-            });
-            const voiceId = normalizeTtsVoice(settings.voice);
-            if (settings.voice !== voiceId) {
-                settings = await deps.prisma.ttsSettings.update({
-                    where: { guildId: interaction.guild.id },
-                    data: { voice: voiceId },
-                });
+            const cooldown = changingSettings
+                ? await startTtsSettingsCooldown(deps.cooldowns, interaction.guild.id, interaction.user.id)
+                : null;
+            if (cooldown && !cooldown.allowed) {
+                return interaction.reply({ content: cooldown.message, flags: MessageFlags.Ephemeral });
             }
-            updateTtsSettings(interaction.guild.id, settings);
-            return interaction.reply({
-                content: [
-                    changingSettings ? 'Saved this server’s TTS settings:' : 'This server’s TTS settings:',
-                    `Voice: **${getTtsVoiceLabel(settings.voice)}**`,
-                    `Speed setting: **${settings.speed}** (175 is normal)`,
-                    `Pitch: **${settings.pitch} / 99**`,
-                    'TTS generates speech locally; its model downloads on first use. Message text is not sent to a TTS service.',
-                ].join('\n'),
-                flags: MessageFlags.Ephemeral
-            });
+            try {
+                let settings = await deps.prisma.ttsSettings.upsert({
+                    where: { guildId: interaction.guild.id },
+                    update: changes,
+                    create: { guildId: interaction.guild.id, ...changes },
+                });
+                const voiceId = normalizeTtsVoice(settings.voice);
+                if (settings.voice !== voiceId) {
+                    settings = await deps.prisma.ttsSettings.update({
+                        where: { guildId: interaction.guild.id },
+                        data: { voice: voiceId },
+                    });
+                }
+                updateTtsSettings(interaction.guild.id, settings);
+                return interaction.reply({
+                    content: [
+                        changingSettings ? 'Saved this server’s TTS settings:' : 'This server’s TTS settings:',
+                        `Voice: **${getTtsVoiceLabel(settings.voice)}**`,
+                        `Speed setting: **${settings.speed}** (175 is normal)`,
+                        `Pitch: **${settings.pitch} / 99**`,
+                        'TTS generates speech locally; its model downloads on first use. Message text is not sent to a TTS service.',
+                    ].join('\n'),
+                    flags: MessageFlags.Ephemeral
+                });
+            } catch (error) {
+                if (cooldown?.allowed) await deps.cooldowns.cancelCooldown(cooldown.config);
+                throw error;
+            }
         }
 
         const member = await interaction.guild.members.fetch(interaction.user.id);
@@ -129,9 +140,9 @@ export default commandModule({
 
         const botMember = interaction.guild.members.me ?? await interaction.guild.members.fetchMe();
         const permissions = voiceChannel.permissionsFor(botMember);
-        if (!permissions?.has([PermissionFlagsBits.Connect, PermissionFlagsBits.Speak])) {
+        if (!permissions?.has([PermissionFlagsBits.Connect, PermissionFlagsBits.Speak, PermissionFlagsBits.SendMessages])) {
             return interaction.reply({
-                content: 'I need the Connect and Speak permissions in your voice channel.',
+                content: 'I need Connect, Speak, and Send Messages permissions in your voice channel to join and post the settings panel.',
                 flags: MessageFlags.Ephemeral
             });
         }
@@ -150,13 +161,31 @@ export default commandModule({
                 });
             }
             await connectTts(voiceChannel, settings);
+            try {
+                const panelMessage = await voiceChannel.send({
+                    components: [buildTtsSettingsPanel(interaction.guild.id, settings)],
+                    flags: MessageFlags.IsComponentsV2,
+                });
+                if (!setTtsSettingsPanelMessage(interaction.guild.id, panelMessage)) {
+                    return interaction.reply({
+                        content: 'I left the voice channel before the settings panel could be attached.',
+                        flags: MessageFlags.Ephemeral,
+                    });
+                }
+            } catch (error) {
+                console.error(`[TTS] Could not post the settings panel in guild ${interaction.guild.id}:`, error);
+                return interaction.reply({
+                    content: `Joined **${voiceChannel.name}**, but I could not post the settings panel. Check my Send Messages permission in the voice channel.`,
+                    flags: MessageFlags.Ephemeral,
+                });
+            }
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : 'Unable to join that voice channel.';
             return interaction.reply({ content: errorMessage, flags: MessageFlags.Ephemeral });
         }
 
         return interaction.reply({
-            content: `Joined **${voiceChannel.name}**. Messages sent in that voice channel's chat will be spoken aloud.`,
+            content: `Joined **${voiceChannel.name}**. Messages sent in that voice channel's chat will be spoken aloud, and the settings panel is available there.`,
             flags: MessageFlags.Ephemeral
         });
     },

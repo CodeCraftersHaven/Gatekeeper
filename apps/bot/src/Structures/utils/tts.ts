@@ -2,6 +2,9 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
 import { KokoroTTS } from 'kokoro-js';
 import { env as transformersEnv } from '@huggingface/transformers';
+import type { PrismaClient } from '@gatekeeper/database';
+import { CooldownTypes } from './utils.js';
+import type { Cooldowns } from './adapters/Cooldowns.js';
 import {
     AudioPlayerStatus,
     createAudioPlayer,
@@ -14,7 +17,24 @@ import {
     type AudioPlayer,
     type VoiceConnection,
 } from '@discordjs/voice';
-import type { VoiceChannel } from 'discord.js';
+import {
+    ActionRowBuilder,
+    ButtonBuilder,
+    ButtonStyle,
+    ContainerBuilder,
+    MessageFlags,
+    ModalBuilder,
+    SeparatorBuilder,
+    StringSelectMenuBuilder,
+    TextDisplayBuilder,
+    TextInputBuilder,
+    TextInputStyle,
+    type ButtonInteraction,
+    type ModalSubmitInteraction,
+    type Message,
+    type StringSelectMenuInteraction,
+    type VoiceChannel,
+} from 'discord.js';
 
 const MAX_SPOKEN_MESSAGE_LENGTH = 500;
 const MAX_QUEUED_MESSAGES = 20;
@@ -39,6 +59,7 @@ type TtsSession = {
     processing: boolean;
     activeSpeech: { stop: () => void } | null;
     settings: TtsSpeechSettings;
+    settingsPanelMessage: Message<true> | null;
 };
 
 export type TtsSpeechSettings = {
@@ -73,6 +94,209 @@ export function getTtsVoiceLabel(voice: string) {
     return ttsVoiceChoices.find(choice => choice.value === voiceId)?.name ?? voiceId;
 }
 
+export function getTtsChannelId(guildId: string) {
+    const session = sessions.get(guildId);
+    return session && !isConnectionDestroyed(session.connection)
+        ? session.connection.joinConfig.channelId
+        : null;
+}
+
+export async function startTtsSettingsCooldown(cooldowns: Cooldowns, guildId: string, userId: string) {
+    const config = {
+        cooldownType: CooldownTypes.perGuild,
+        duration: [1, 'm'] as [number, 'm'],
+        userId,
+        guildId,
+        actionId: 'tts_settings',
+    };
+    const result = await cooldowns.start(config);
+    if (result === true) return { allowed: true as const, config };
+    return {
+        allowed: false as const,
+        message: typeof result === 'string' ? result : result.reply,
+    };
+}
+
+export function buildTtsSettingsPanel(guildId: string, settings: TtsSpeechSettings) {
+    const voiceMenu = new StringSelectMenuBuilder()
+        .setCustomId(`tts-settings:voice:${guildId}`)
+        .setPlaceholder('Choose a voice')
+        .addOptions(ttsVoiceChoices.map(choice => ({
+            label: choice.name,
+            value: choice.value,
+            default: choice.value === normalizeTtsVoice(settings.voice),
+        })));
+
+    return new ContainerBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent('## Voice channel speech settings'))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent('Anyone currently in this voice channel can change these settings. All changes share a 60-second server-wide cooldown.'))
+        .addSeparatorComponents(new SeparatorBuilder())
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### Voice\nCurrent voice: **${getTtsVoiceLabel(settings.voice)}**`))
+        .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(voiceMenu))
+        .addSeparatorComponents(new SeparatorBuilder())
+        .addSectionComponents(section => section
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### Speed\nCurrent setting: **${settings.speed}** (175 is normal)`))
+            .setButtonAccessory(new ButtonBuilder()
+                .setCustomId(`tts-settings:speed:${guildId}`)
+                .setLabel('Change speed')
+                .setStyle(ButtonStyle.Secondary)))
+        .addSeparatorComponents(new SeparatorBuilder())
+        .addSectionComponents(section => section
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### Pitch\nCurrent setting: **${settings.pitch} / 99**`))
+            .setButtonAccessory(new ButtonBuilder()
+                .setCustomId(`tts-settings:pitch:${guildId}`)
+                .setLabel('Change pitch')
+                .setStyle(ButtonStyle.Secondary)))
+        .addSectionComponents(section => section
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent('### Disconnect\nStop speaking and leave this voice channel.'))
+            .setButtonAccessory(new ButtonBuilder()
+                .setCustomId(`tts-settings:leave:${guildId}`)
+                .setLabel('Disconnect bot')
+                .setStyle(ButtonStyle.Danger)));
+}
+
+function buildTtsSettingModal(kind: 'speed' | 'pitch', guildId: string, currentValue: number) {
+    const isSpeed = kind === 'speed';
+    const input = new TextInputBuilder()
+        .setCustomId('value')
+        .setLabel(isSpeed ? 'Speed (80–450; 175 is normal)' : 'Pitch (0–99)')
+        .setStyle(TextInputStyle.Short)
+        .setMinLength(1)
+        .setMaxLength(3)
+        .setValue(String(currentValue))
+        .setRequired(true);
+
+    return new ModalBuilder()
+        .setCustomId(`tts-settings:modal:${kind}:${guildId}`)
+        .setTitle(isSpeed ? 'Change speech speed' : 'Change speech pitch')
+        .addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
+}
+
+async function validateTtsSettingsControl(
+    interaction: ButtonInteraction | StringSelectMenuInteraction | ModalSubmitInteraction,
+    prisma: PrismaClient,
+) {
+    if (!interaction.inGuild() || interaction.guildId !== interaction.customId.split(':').at(-1)) {
+        if (!interaction.replied && !interaction.deferred) {
+            await interaction.reply({ content: 'This settings panel is not valid for this server.', flags: MessageFlags.Ephemeral });
+        }
+        return null;
+    }
+
+    const guild = interaction.guild;
+    if (!guild) {
+        await interaction.reply({ content: 'This settings panel is only available in a server.', flags: MessageFlags.Ephemeral });
+        return null;
+    }
+    const member = await guild.members.fetch(interaction.user.id);
+    const channelId = getTtsChannelId(guild.id);
+    if (!channelId || channelId !== interaction.channelId || member.voice.channelId !== channelId) {
+        await interaction.reply({ content: 'You must be connected to the voice channel where TTS is currently active to change these settings.', flags: MessageFlags.Ephemeral });
+        return null;
+    }
+
+    const settings = await prisma.ttsSettings.findUnique({ where: { guildId: guild.id } });
+    if (!settings) {
+        await interaction.reply({ content: 'TTS settings are unavailable. Use `/tts join` to start a new session.', flags: MessageFlags.Ephemeral });
+        return null;
+    }
+    return { guild, settings };
+}
+
+async function saveTtsControlChange(
+    interaction: StringSelectMenuInteraction | ModalSubmitInteraction,
+    prisma: PrismaClient,
+    cooldowns: Cooldowns,
+    change: { voice: string } | { speed: number } | { pitch: number },
+) {
+    const valid = await validateTtsSettingsControl(interaction, prisma);
+    if (!valid) return;
+
+    const cooldown = await startTtsSettingsCooldown(cooldowns, valid.guild.id, interaction.user.id);
+    if (!cooldown.allowed) {
+        await interaction.reply({ content: cooldown.message, flags: MessageFlags.Ephemeral });
+        return;
+    }
+
+    let settings;
+    try {
+        settings = await prisma.ttsSettings.update({
+            where: { guildId: valid.guild.id },
+            data: change,
+        });
+    } catch (error) {
+        await cooldowns.cancelCooldown(cooldown.config);
+        throw error;
+    }
+
+    updateTtsSettings(valid.guild.id, settings);
+    const components = [buildTtsSettingsPanel(valid.guild.id, settings)];
+    if (interaction.isStringSelectMenu()) {
+        await interaction.update({
+            components,
+            flags: MessageFlags.IsComponentsV2,
+        });
+    } else if (interaction.isFromMessage()) {
+        await interaction.message.edit({ components });
+        await interaction.reply({ content: 'TTS settings updated.', flags: MessageFlags.Ephemeral });
+    } else {
+        await interaction.reply({ content: 'TTS settings were saved, but the settings panel could not be updated.', flags: MessageFlags.Ephemeral });
+    }
+}
+
+export async function handleTtsSettingsInteraction(
+    interaction: ButtonInteraction | StringSelectMenuInteraction | ModalSubmitInteraction,
+    prisma: PrismaClient,
+    cooldowns: Cooldowns,
+) {
+    const [, action, target, panelGuildId] = interaction.customId.split(':');
+    const kind = action === 'modal' ? target : action;
+    const guildId = panelGuildId ?? target;
+    if (interaction.isButton() && (kind === 'speed' || kind === 'pitch')) {
+        const valid = await validateTtsSettingsControl(interaction, prisma);
+        if (!valid) return;
+        await interaction.showModal(buildTtsSettingModal(kind, guildId, kind === 'speed' ? valid.settings.speed : valid.settings.pitch));
+        return;
+    }
+
+    if (interaction.isButton() && kind === 'leave') {
+        const valid = await validateTtsSettingsControl(interaction, prisma);
+        if (!valid) return;
+        const channelId = getTtsChannelId(valid.guild.id);
+        const left = channelId ? leaveTts(valid.guild.id, channelId) : false;
+        await interaction.reply({
+            content: left ? 'TTS has left the voice channel.' : 'TTS is no longer active in this voice channel.',
+            flags: MessageFlags.Ephemeral,
+        });
+        return;
+    }
+
+    if (interaction.isStringSelectMenu() && action === 'voice') {
+        const voice = interaction.values[0];
+        if (!ttsVoiceChoices.some(choice => choice.value === voice)) {
+            await interaction.reply({ content: 'Choose one of the listed voices.', flags: MessageFlags.Ephemeral });
+            return;
+        }
+        await saveTtsControlChange(interaction, prisma, cooldowns, { voice });
+        return;
+    }
+
+    if (interaction.isModalSubmit() && action === 'modal' && (kind === 'speed' || kind === 'pitch')) {
+        const input = interaction.fields.getTextInputValue('value').trim();
+        const value = Number(input);
+        const min = kind === 'speed' ? 80 : 0;
+        const max = kind === 'speed' ? 450 : 99;
+        if (!/^\d+$/u.test(input) || !Number.isInteger(value) || value < min || value > max) {
+            await interaction.reply({
+                content: kind === 'speed' ? 'Enter a whole number from 80 to 450.' : 'Enter a whole number from 0 to 99.',
+                flags: MessageFlags.Ephemeral,
+            });
+            return;
+        }
+        await saveTtsControlChange(interaction, prisma, cooldowns, kind === 'speed' ? { speed: value } : { pitch: value });
+    }
+}
+
 function getKokoroModel() {
     if (!kokoroModel) {
         console.info(`[TTS] Loading local Kokoro model ${KOKORO_MODEL_ID}.`);
@@ -95,6 +319,22 @@ export function removeEmojiFromName(name: string) {
 
 function isConnectionDestroyed(connection: VoiceConnection) {
     return connection.state.status === VoiceConnectionStatus.Destroyed;
+}
+
+function deleteTtsSettingsPanel(session: TtsSession) {
+    const message = session.settingsPanelMessage;
+    session.settingsPanelMessage = null;
+    if (!message) return;
+    void message.delete().catch(error => {
+        console.error(`[TTS] Could not delete the settings panel in guild ${session.connection.joinConfig.guildId}:`, error);
+    });
+}
+
+function stopTtsSession(session: TtsSession) {
+    session.queue.length = 0;
+    session.activeSpeech?.stop();
+    session.player.stop(true);
+    deleteTtsSettingsPanel(session);
 }
 
 function waitForSuccessfulExit(process: ChildProcess, name: string) {
@@ -156,6 +396,7 @@ export async function connectTts(channel: VoiceChannel, settings: TtsSpeechSetti
         if (!sessions.has(channel.guild.id)) {
             throw new Error('I am connected without an active speech session. Use /tts leave, then /tts join to restart it.');
         }
+        sessions.get(channel.guild.id)!.settings = settings;
         await entersState(existing, VoiceConnectionStatus.Ready, 20_000);
         return;
     }
@@ -168,26 +409,48 @@ export async function connectTts(channel: VoiceChannel, settings: TtsSpeechSetti
         selfMute: false,
     });
     const player = createAudioPlayer();
-    const session: TtsSession = { connection, player, queue: [], processing: false, activeSpeech: null, settings };
+    const session: TtsSession = {
+        connection,
+        player,
+        queue: [],
+        processing: false,
+        activeSpeech: null,
+        settings,
+        settingsPanelMessage: null,
+    };
     sessions.set(channel.guild.id, session);
     connection.subscribe(player);
     player.on('error', error => console.error(`[TTS] Audio player error in guild ${channel.guild.id}:`, error));
     connection.on('stateChange', (_, state) => {
-        if (state.status !== VoiceConnectionStatus.Destroyed || sessions.get(channel.guild.id) !== session) return;
-        sessions.delete(channel.guild.id);
-        session.queue.length = 0;
-        session.activeSpeech?.stop();
-        session.player.stop(true);
+        if (state.status !== VoiceConnectionStatus.Destroyed) return;
+        if (sessions.get(channel.guild.id) === session) sessions.delete(channel.guild.id);
+        stopTtsSession(session);
     });
 
     try {
         await entersState(connection, VoiceConnectionStatus.Ready, 20_000);
     } catch (error) {
         sessions.delete(channel.guild.id);
-        player.stop(true);
+        stopTtsSession(session);
         connection.destroy();
         throw new Error('I could not connect to that voice channel. Check my Connect and Speak permissions.', { cause: error });
     }
+}
+
+export function setTtsSettingsPanelMessage(guildId: string, message: Message<true>) {
+    const session = sessions.get(guildId);
+    if (!session || isConnectionDestroyed(session.connection)) {
+        void message.delete().catch(error => {
+            console.error(`[TTS] Could not delete an inactive settings panel in guild ${guildId}:`, error);
+        });
+        return false;
+    }
+
+    if (session.settingsPanelMessage && session.settingsPanelMessage.id !== message.id) {
+        deleteTtsSettingsPanel(session);
+    }
+    session.settingsPanelMessage = message;
+    return true;
 }
 
 export function updateTtsSettings(guildId: string, settings: TtsSpeechSettings) {
@@ -200,11 +463,7 @@ export function leaveTts(guildId: string, channelId: string) {
     const connection = session?.connection ?? getVoiceConnection(guildId);
     if (!connection || connection.joinConfig.channelId !== channelId) return false;
     sessions.delete(guildId);
-    if (session) {
-        session.queue.length = 0;
-        session.activeSpeech?.stop();
-        session.player.stop(true);
-    }
+    if (session) stopTtsSession(session);
     connection.destroy();
     return true;
 }

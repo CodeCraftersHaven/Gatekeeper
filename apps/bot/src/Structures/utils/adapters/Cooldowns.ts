@@ -121,11 +121,11 @@ export class Cooldowns implements Init {
         const _newExpires = new Date(_remainingTime + seconds + newSeconds);
 
         if (new Date() > _exists) {
-          this._cooldowns.delete(key);
-          await this.cooldowns.delete({
-            where: {
-              id: key
-            }
+          const expires = new Date(Date.now() + seconds * 1000);
+          this._cooldowns.set(key, expires);
+          await this.cooldowns.update({
+            where: { id: key },
+            data: { expires, count: 0 }
           });
           return true;
         }
