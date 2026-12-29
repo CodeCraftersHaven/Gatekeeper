@@ -405,6 +405,8 @@ export class ContainerBuilder extends AbstractContainerBuilder {
     }
 }
 
+export type ContainerButtonStyle = "primary" | "secondary" | "success" | "danger" | "link";
+
 export type ContainerBlock =
     | {
         id: string;
@@ -431,8 +433,14 @@ export type ContainerBlock =
         | {
             type: "button";
             label: string;
-            url: string; // Link buttons work cleanly without needing custom handlers
+            url: string;
             style: "link";
+        }
+        | {
+            type: "button";
+            label: string;
+            customId: string;
+            style: Exclude<ContainerButtonStyle, "link">;
         };
     }
     | {

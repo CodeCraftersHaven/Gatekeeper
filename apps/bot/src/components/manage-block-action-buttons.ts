@@ -70,9 +70,17 @@ export default commandModule({
                     new ActionRowBuilder<TextInputBuilder>().addComponents(
                         new TextInputBuilder()
                             .setCustomId("accessoryUrl")
-                            .setLabel("Thumbnail Image URL or Link Button URL")
+                            .setLabel("Thumbnail URL, Link URL, or Button ID")
                             .setStyle(TextInputStyle.Short)
-                            .setValue(block.accessory?.url ?? "")
+                            .setValue(
+                                block.accessory?.type === "thumbnail"
+                                    ? block.accessory.url
+                                    : block.accessory?.type === "button"
+                                        ? block.accessory.style === "link"
+                                            ? block.accessory.url
+                                            : block.accessory.customId
+                                        : ""
+                            )
                             .setRequired(true)
                     ),
                     new ActionRowBuilder<TextInputBuilder>().addComponents(
@@ -82,6 +90,17 @@ export default commandModule({
                             .setStyle(TextInputStyle.Short)
                             .setValue(block.accessory?.type === "button" ? block.accessory.label : "")
                             .setMaxLength(80)
+                            .setRequired(false)
+                    ),
+                    new ActionRowBuilder<TextInputBuilder>().addComponents(
+                        new TextInputBuilder()
+                            .setCustomId("buttonStyle")
+                            .setLabel("Style: primary/secondary/success/danger/link")
+                            .setStyle(TextInputStyle.Short)
+                            .setValue(
+                                block.accessory?.type === "button" ? block.accessory.style : "link"
+                            )
+                            .setMaxLength(9)
                             .setRequired(false)
                     ),
                     new ActionRowBuilder<TextInputBuilder>().addComponents(
