@@ -471,40 +471,42 @@ function ContainerPreview({ form }: { form: FormState }) {
       </div>
       <div className="p-4">
         <div className="overflow-hidden rounded border border-[#1e1f22] bg-[#2b2d31]" style={{ borderLeft: `4px solid ${form.color}` }}>
-          {form.blocks.length === 0 ? (
-            <p className="p-4 text-sm text-[#949ba4]">Your container preview will appear here as you add components.</p>
-          ) : (
-            <div className="space-y-1 p-4">
-              {form.blocks.map((block) => {
-                if (block.type === "text") {
-                  return <div key={block.id} className="whitespace-pre-wrap break-words text-sm text-[#dbdee1]">{block.content || <span className="text-[#949ba4]">Text display</span>}</div>;
-                }
-                if (block.type === "separator") {
-                  return <div key={block.id} className={block.divider ? "my-2 border-t border-white/15" : block.spacing === "large" ? "h-5" : "h-2"} />;
-                }
-                if (block.type === "section") {
-                  return (
-                    <div key={block.id} className="flex items-center justify-between gap-4 py-1">
-                      <div className="min-w-0 flex-1 space-y-1">
-                        {block.texts.map((text, index) => <p key={index} className="whitespace-pre-wrap break-words text-sm">{text || <span className="text-[#949ba4]">Section text</span>}</p>)}
+          <div className="p-4">
+            {form.blocks.length === 0 ? (
+              <p className="text-sm text-[#949ba4]">Your container preview will appear here as you add components.</p>
+            ) : (
+              <div className="space-y-1">
+                {form.blocks.map((block) => {
+                  if (block.type === "text") {
+                    return <div key={block.id} className="whitespace-pre-wrap break-words text-sm text-[#dbdee1]">{block.content || <span className="text-[#949ba4]">Text display</span>}</div>;
+                  }
+                  if (block.type === "separator") {
+                    return <div key={block.id} className={block.divider ? "my-2 border-t border-white/15" : block.spacing === "large" ? "h-5" : "h-2"} />;
+                  }
+                  if (block.type === "section") {
+                    return (
+                      <div key={block.id} className="flex items-center justify-between gap-4 py-1">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          {block.texts.map((text, index) => <p key={index} className="whitespace-pre-wrap break-words text-sm">{text || <span className="text-[#949ba4]">Section text</span>}</p>)}
+                        </div>
+                        {block.accessory?.type === "thumbnail" && isWebUrl(block.accessory.url) && <img src={block.accessory.url} alt={block.accessory.description ?? ""} className={`h-16 w-16 shrink-0 rounded object-cover ${block.accessory.spoiler ? "blur-md hover:blur-none" : ""}`} />}
+                        {block.accessory?.type === "button" && <span className="shrink-0 rounded bg-[#4e5058] px-3 py-2 text-xs font-semibold text-white">{block.accessory.label || "Link"}</span>}
                       </div>
-                      {block.accessory?.type === "thumbnail" && isWebUrl(block.accessory.url) && <img src={block.accessory.url} alt={block.accessory.description ?? ""} className={`h-16 w-16 shrink-0 rounded object-cover ${block.accessory.spoiler ? "blur-md hover:blur-none" : ""}`} />}
-                      {block.accessory?.type === "button" && <span className="shrink-0 rounded bg-[#4e5058] px-3 py-2 text-xs font-semibold text-white">{block.accessory.label || "Link"}</span>}
+                    );
+                  }
+                  const images = block.items.filter((item) => isWebUrl(item.url)).slice(0, 10);
+                  return (
+                    <div key={block.id} className="grid grid-cols-2 gap-2 py-1 sm:grid-cols-3">
+                      {images.map((item, index) => <img key={`${block.id}-${index}`} src={item.url} alt={item.description ?? ""} className={`max-h-48 min-h-24 w-full rounded object-cover ${item.spoiler ? "blur-md hover:blur-none" : ""}`} />)}
+                      {images.length === 0 && <span className="col-span-full text-xs text-[#949ba4]">Gallery images appear here as you add valid URLs.</span>}
                     </div>
                   );
-                }
-                const images = block.items.filter((item) => isWebUrl(item.url)).slice(0, 10);
-                return (
-                  <div key={block.id} className="grid grid-cols-2 gap-2 py-1 sm:grid-cols-3">
-                    {images.map((item, index) => <img key={`${block.id}-${index}`} src={item.url} alt={item.description ?? ""} className={`max-h-48 min-h-24 w-full rounded object-cover ${item.spoiler ? "blur-md hover:blur-none" : ""}`} />)}
-                    {images.length === 0 && <span className="col-span-full text-xs text-[#949ba4]">Gallery images appear here as you add valid URLs.</span>}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                })}
+              </div>
+            )}
+            <div className="mt-3 border-t border-white/10 pt-2 text-xs text-[#949ba4]">This message was sent by an admin of this server, not by Gatekeeper.</div>
+          </div>
         </div>
-        <div className="mt-3 border-t border-white/10 pt-2 text-xs text-[#949ba4]">This message was sent by an admin of this server, not by Gatekeeper.</div>
       </div>
     </div>
   );
