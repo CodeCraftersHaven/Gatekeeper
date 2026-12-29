@@ -72,12 +72,3 @@ WORKDIR /app
 COPY --from=builder /app/apps/dash/dist /app/dist
 RUN npm install -g serve
 CMD ["serve", "-s", "/app/dist", "-l", "9500"]
-
-# --- Kick Production Stage ---
-FROM node:22-bookworm-slim AS kick
-WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends tini \
-  && rm -rf /var/lib/apt/lists/*
-COPY --from=builder /app /app
-ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["npm", "run", "start", "-w", "@gatekeeper/kick"]
