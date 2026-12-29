@@ -1,12 +1,12 @@
 import { commandModule, CommandType } from '@sern/handler';
 import { publishConfig, IntegrationContextType } from '#plugins';
-import { ApplicationCommandOptionType } from 'discord.js';
+import { ApplicationCommandOptionType, PermissionFlagsBits } from 'discord.js';
 import { awardItem, CooldownTypes, createGameHub, crops, economyLabels, economyResponse, ensureItemDefinitions, ensureWallet, farmButtons, farmEmbed, farmId, farmSeedChoices, getActiveEconomyBoost, getGamingChannelError, inventoryId, isPlayableGame, randomItem, recipes, sessionId } from '#utils';
 
 export default commandModule({
     type: CommandType.Slash,
     description: 'Play games and earn economy rewards.',
-    plugins: [publishConfig({ contexts: [IntegrationContextType.GUILD], integrationTypes: ['Guild'] })],
+    plugins: [publishConfig({ defaultMemberPermissions: PermissionFlagsBits.UseApplicationCommands, contexts: [IntegrationContextType.GUILD], integrationTypes: ['Guild'] })],
     options: [
         { type: ApplicationCommandOptionType.Subcommand, name: 'hub', description: 'Open your interactive game and economy dashboard.' },
         {

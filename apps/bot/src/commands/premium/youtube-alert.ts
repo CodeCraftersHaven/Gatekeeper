@@ -10,9 +10,17 @@ import {
     resolveYoutubeChannelId,
     youtubeUploadSetupMessageModal,
 } from "#utils";
+import { IntegrationContextType, publishConfig } from "#plugins";
 
 export default commandModule({
     type: CommandType.Slash,
+    plugins: [
+        publishConfig({
+            contexts: [IntegrationContextType.GUILD],
+            integrationTypes: ["Guild"],
+            defaultMemberPermissions: PermissionFlagsBits.ManageGuild,
+        })
+    ],
     description: "Manage premium YouTube upload alerts for your account.",
     options: [
         {

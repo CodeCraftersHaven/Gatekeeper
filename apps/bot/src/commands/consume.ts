@@ -1,12 +1,12 @@
 import { commandModule, CommandType } from '@sern/handler';
-import { ApplicationCommandOptionType } from 'discord.js';
+import { ApplicationCommandOptionType, PermissionFlagsBits } from 'discord.js';
 import { economyResponse, getGamingChannelError, IntegrationContextType, inventoryId, isRecipeBoostKey, recipeBoostChoices, recipeBoosts } from '#utils';
 import { publishConfig } from '#plugins';
 
 export default commandModule({
     type: CommandType.Slash,
     description: 'Consume a crafted meal for an economy boost.',
-    plugins: [publishConfig({ contexts: [IntegrationContextType.GUILD], integrationTypes: ['Guild'] })],
+    plugins: [publishConfig({ defaultMemberPermissions: PermissionFlagsBits.UseApplicationCommands, contexts: [IntegrationContextType.GUILD], integrationTypes: ['Guild'] })],
     options: [{
         type: ApplicationCommandOptionType.String,
         name: 'recipe',

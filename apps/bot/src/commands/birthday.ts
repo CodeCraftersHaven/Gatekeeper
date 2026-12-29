@@ -11,12 +11,9 @@ export default commandModule({
   description: 'Manage birthdays in my memory.',
   plugins: [
     publishConfig({
-      contexts: [
-        IntegrationContextType.GUILD
-      ],
-      integrationTypes: [
-        'Guild'
-      ]
+      defaultMemberPermissions: PermissionFlagsBits.UseApplicationCommands,
+      contexts: [IntegrationContextType.GUILD],
+      integrationTypes: ['Guild']
     })
   ],
   options: [
@@ -195,7 +192,7 @@ export default commandModule({
       const day = ctx.options.getString('day', false);
       const response = await deps['task-logger'].bdays.getBirthdayList(ctx.guild!, month, day ?? undefined)
 
-      return await ctx.reply({ embeds: [ response] })
+      return await ctx.reply({ embeds: [response] })
     }
 
     if (!isAdministrator(ctx) && targetId !== ctx.user.id) return ctx.reply({ flags: 64, content: "You do not have permission to delete other users' birthdays." });

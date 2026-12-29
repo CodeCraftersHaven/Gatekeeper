@@ -1,5 +1,5 @@
 import { commandModule, CommandType } from '@sern/handler';
-import { ApplicationCommandOptionType, ContainerBuilder, MessageFlags, SeparatorBuilder, TextDisplayBuilder, type Message } from 'discord.js';
+import { ApplicationCommandOptionType, ContainerBuilder, MessageFlags, PermissionFlagsBits, SeparatorBuilder, TextDisplayBuilder, type Message } from 'discord.js';
 import { publishConfig, IntegrationContextType } from '#plugins';
 import { buildWalletContainer } from '../Structures/utils/wallet.js';
 import { categoryLabel, CooldownTypes, craftStatusResponse, depositWalletToBank, economyLabels, economyReply, economyResponse, ensureItemDefinitions, getActiveEconomyBoost, getGamingChannelError, inventoryId, isAdministrator, isItemManagement, isRecipeKey, itemCatalogContainer, itemDefinitionId, itemEmoji, marketPrice, recipeChoices, recipes } from '#utils';
@@ -10,7 +10,7 @@ class MissingCraftIngredientsError extends Error {}
 export default commandModule({
     type: CommandType.Slash,
     description: 'Manage your wallet, inventory, and player shop.',
-    plugins: [publishConfig({ contexts: [IntegrationContextType.GUILD], integrationTypes: ['Guild'] })],
+    plugins: [publishConfig({ defaultMemberPermissions: PermissionFlagsBits.UseApplicationCommands, contexts: [IntegrationContextType.GUILD], integrationTypes: ['Guild'] })],
     options: [
         {
             type: ApplicationCommandOptionType.Subcommand,

@@ -1,5 +1,5 @@
 import { commandModule, CommandType } from '@sern/handler';
-import { ApplicationCommandOptionType, ContainerBuilder, MessageFlags, SeparatorBuilder, TextDisplayBuilder } from 'discord.js';
+import { ApplicationCommandOptionType, ContainerBuilder, MessageFlags, PermissionFlagsBits, SeparatorBuilder, TextDisplayBuilder } from 'discord.js';
 import { publishConfig, IntegrationContextType } from '#plugins';
 import { buildRankCard, economyLabels, getUserRank, levelingMedals, levelFromTotalXp, resetWeeklyLeveling, settleWeeklyLeveling } from '#utils';
 
@@ -7,7 +7,7 @@ export default commandModule({
     type: CommandType.Slash,
     name: 'leveling',
     description: 'View your rank, level, or the weekly XP leaderboard.',
-    plugins: [publishConfig({ contexts: [IntegrationContextType.GUILD], integrationTypes: ['Guild'] })],
+    plugins: [publishConfig({ defaultMemberPermissions: PermissionFlagsBits.UseApplicationCommands, contexts: [IntegrationContextType.GUILD], integrationTypes: ['Guild'] })],
     options: [
         {
             type: ApplicationCommandOptionType.Subcommand,

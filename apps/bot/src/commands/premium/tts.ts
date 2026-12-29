@@ -8,6 +8,7 @@ export default commandModule({
     description: `Speak messages sent in your current voice channel's chat`,
     plugins: [
         publishConfig({
+            defaultMemberPermissions: PermissionFlagsBits.Connect | PermissionFlagsBits.Speak | PermissionFlagsBits.SendMessages,
             contexts: [IntegrationContextType.GUILD],
             integrationTypes: ['Guild'],
         })

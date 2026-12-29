@@ -9,12 +9,8 @@ export default commandModule({
     plugins: [
         publishConfig({
             defaultMemberPermissions: PermissionFlagsBits.Administrator,
-            contexts: [
-                IntegrationContextType.GUILD
-            ],
-            integrationTypes: [
-                'Guild'
-            ]
+            contexts: [IntegrationContextType.GUILD],
+            integrationTypes: ['Guild']
         })
     ],
     async execute(ctx) {
