@@ -181,24 +181,24 @@ model Member {
 }
 
 model Guild {
-    gID                      String          @id @unique
-    gName                    String
-    announcementsChannelId   String          @default("")
-    rolesChannelId           String          @default("")
-    modC                     String          @default("")
-    gamingChannelId          String          @default("")
-    taskLogsChannelId        String          @default("")
-    nonVerifiedRoleId        String          @default("")
-    verifiedRole             String          @default("")
-    reactionMessageId        String          @default("")
-    verificationMode         String          @default("reaction")
-    verificationPasswordHash String          @default("")
-    verificationButtonLabel  String          @default("Verify with password")
-    leaveEnabled             Boolean         @default(false)
-    leaveChannelId           String          @default("")
-    introC                   String          @default("")
-    liveAlertChannelId       String?
-    streamAccounts           StreamAccount[]
+    gID                        String                      @id @unique
+    gName                      String
+    announcementsChannelId     String                      @default("")
+    rolesChannelId             String                      @default("")
+    modC                       String                      @default("")
+    gamingChannelId            String                      @default("")
+    taskLogsChannelId          String                      @default("")
+    nonVerifiedRoleId          String                      @default("")
+    verifiedRole               String                      @default("")
+    reactionMessageId          String                      @default("")
+    verificationMode           String                      @default("reaction")
+    verificationPasswordHash   String                      @default("")
+    verificationButtonLabel    String                      @default("Verify with password")
+    leaveEnabled               Boolean                     @default(false)
+    leaveChannelId             String                      @default("")
+    introC                     String                      @default("")
+    liveAlertChannelId         String?
+    streamAccounts             StreamAccount[]
     youtubeUploadSubscriptions YoutubeUploadSubscription[]
 }
 
@@ -225,7 +225,6 @@ model StreamAccount {
     @@index([gID])
     @@index([platform])
 }
-
 
 model YoutubeUploadSubscription {
     id               String   @id @default(cuid())
@@ -263,6 +262,7 @@ model PremiumEntitlement {
     @@index([userId, active])
     @@index([guildId, active])
 }
+
 model ServerStats {
     id                  Int    @id @default(dbgenerated("(floor(random() * (2147483647 - 1 + 1)) + 1)::int"))
     gID                 String @unique
@@ -520,86 +520,86 @@ model Container {
 }
 
 enum KickPostMode {
-  BOT
-  USER
+    BOT
+    USER
 }
 
 model KickChannel {
-  id                String       @id @default(cuid())
-  broadcasterUserId Int          @unique
-  slug              String       @unique
-  displayName       String?
-  accessToken       String
-  refreshToken      String
-  tokenExpiresAt    DateTime
-  scopes            String[]     @default([])
-  botEnabled        Boolean      @default(true)
-  commandPrefix     String       @default("!")
-  postMode          KickPostMode @default(BOT)
-  guildId           String?
-  linkedByUserId    String?
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
-  subscriptions     KickEventSubscription[]
-  commands          KickCommand[]
+    id                String                  @id @default(cuid())
+    broadcasterUserId Int                     @unique
+    slug              String                  @unique
+    displayName       String?
+    accessToken       String
+    refreshToken      String
+    tokenExpiresAt    DateTime
+    scopes            String[]                @default([])
+    botEnabled        Boolean                 @default(true)
+    commandPrefix     String                  @default("!")
+    postMode          KickPostMode            @default(BOT)
+    guildId           String?
+    linkedByUserId    String?
+    createdAt         DateTime                @default(now())
+    updatedAt         DateTime                @updatedAt
+    subscriptions     KickEventSubscription[]
+    commands          KickCommand[]
 
-  @@index([guildId])
-  @@index([tokenExpiresAt])
+    @@index([guildId])
+    @@index([tokenExpiresAt])
 }
 
 model KickOAuthState {
-  id           String   @id @default(cuid())
-  state        String   @unique
-  codeVerifier String
-  guildId      String?
-  userId       String?
-  redirectTo   String?
-  expiresAt    DateTime
-  createdAt    DateTime @default(now())
+    id           String   @id @default(cuid())
+    state        String   @unique
+    codeVerifier String
+    guildId      String?
+    userId       String?
+    redirectTo   String?
+    expiresAt    DateTime
+    createdAt    DateTime @default(now())
 
-  @@index([expiresAt])
+    @@index([expiresAt])
 }
 
 model KickEventSubscription {
-  id             String      @id @default(cuid())
-  channelId      String
-  subscriptionId String      @unique
-  eventType      String
-  version        Int         @default(1)
-  createdAt      DateTime    @default(now())
+    id             String   @id @default(cuid())
+    channelId      String
+    subscriptionId String   @unique
+    eventType      String
+    version        Int      @default(1)
+    createdAt      DateTime @default(now())
 
-  channel        KickChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+    channel KickChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
-  @@unique([channelId, eventType])
+    @@unique([channelId, eventType])
 }
 
 model KickWebhookDelivery {
-  messageId  String   @id
-  eventType  String
-  receivedAt DateTime @default(now())
+    messageId  String   @id
+    eventType  String
+    receivedAt DateTime @default(now())
 
-  @@index([receivedAt])
+    @@index([receivedAt])
 }
 
 model KickCommand {
-  id          String      @id @default(cuid())
-  channelId   String
-  trigger     String
-  response    String
-  enabled     Boolean     @default(true)
-  modOnly     Boolean     @default(false)
-  cooldownSec Int         @default(5)
-  usageCount  Int         @default(0)
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+    id          String   @id @default(cuid())
+    channelId   String
+    trigger     String
+    response    String
+    enabled     Boolean  @default(true)
+    modOnly     Boolean  @default(false)
+    cooldownSec Int      @default(5)
+    usageCount  Int      @default(0)
+    createdAt   DateTime @default(now())
+    updatedAt   DateTime @updatedAt
 
-  channel     KickChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+    channel KickChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
-  @@unique([channelId, trigger])
+    @@unique([channelId, trigger])
 }
 
 model Cooldowns {
-  id      String   @id @default(cuid())
-  expires DateTime
-  count   Int
+    id      String   @id @default(cuid())
+    expires DateTime
+    count   Int
 }

@@ -34,6 +34,7 @@ import {
     type Message,
     type StringSelectMenuInteraction,
     type VoiceChannel,
+    type VoiceState,
     SeparatorSpacingSize,
 } from 'discord.js';
 import { env as GatekeeperEnv } from '@gatekeeper/config';
@@ -41,8 +42,11 @@ import { env as GatekeeperEnv } from '@gatekeeper/config';
 const owners = GatekeeperEnv.OWNER_IDS.split(',').map(id => id.trim()).filter(Boolean);
 const MAX_SPOKEN_MESSAGE_LENGTH = 500;
 const MAX_QUEUED_MESSAGES = 20;
+const EMPTY_VOICE_CHANNEL_TIMEOUT_MS = 120_000;
 const KOKORO_MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 const DEFAULT_SPEECH_SPEED = 175;
+const customEmojiMarkupPattern = /<a?:([A-Za-z0-9_]{2,32}):\d+>/gu;
+const linkPattern = /(?:https?:\/\/|www\.)[^\s<>]+|(?<![@\w])(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s<>]*)?/iu;
 const emojiPattern = /(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\p{Emoji_Modifier})?)*)/gu;
 
 type TtsVoiceId =
@@ -78,6 +82,7 @@ type TtsSession = {
     activeSpeech: { stop: () => void } | null;
     settings: TtsSpeechSettings;
     settingsPanelMessage: Message<true> | null;
+    emptyChannelTimeout: NodeJS.Timeout | null;
 };
 
 export type TtsSpeechSettings = {
@@ -351,10 +356,62 @@ function deleteTtsSettingsPanel(session: TtsSession) {
 }
 
 function stopTtsSession(session: TtsSession) {
+    if (session.emptyChannelTimeout) clearTimeout(session.emptyChannelTimeout);
+    session.emptyChannelTimeout = null;
     session.queue.length = 0;
     session.activeSpeech?.stop();
     session.player.stop(true);
     deleteTtsSettingsPanel(session);
+}
+
+function countHumanVoiceMembers(state: VoiceState, channelId: string) {
+    return state.guild.voiceStates.cache.filter(voiceState =>
+        voiceState.channelId === channelId && !voiceState.member?.user.bot
+    ).size;
+}
+
+function clearEmptyChannelTimeout(session: TtsSession) {
+    if (session.emptyChannelTimeout) clearTimeout(session.emptyChannelTimeout);
+    session.emptyChannelTimeout = null;
+}
+
+export function handleTtsVoiceStateUpdate(oldState: VoiceState, newState: VoiceState) {
+    const guildId = newState.guild.id;
+    const session = sessions.get(guildId);
+    if (!session) return;
+
+    const channelId = session.connection.joinConfig.channelId;
+    if (!channelId) return;
+    const botUserId = newState.client.user?.id;
+    if (botUserId && newState.id === botUserId) {
+        if (oldState.channelId === channelId && newState.channelId !== channelId) {
+            leaveTts(guildId, channelId);
+        }
+        return;
+    }
+
+    if (newState.channelId === channelId) {
+        clearEmptyChannelTimeout(session);
+        return;
+    }
+    if (oldState.channelId !== channelId) return;
+
+    if (countHumanVoiceMembers(newState, channelId) > 0) {
+        clearEmptyChannelTimeout(session);
+        return;
+    }
+    if (session.emptyChannelTimeout) return;
+
+    session.emptyChannelTimeout = setTimeout(() => {
+        session.emptyChannelTimeout = null;
+        if (
+            sessions.get(guildId) === session &&
+            session.connection.joinConfig.channelId === channelId &&
+            countHumanVoiceMembers(newState, channelId) === 0
+        ) {
+            leaveTts(guildId, channelId);
+        }
+    }, EMPTY_VOICE_CHANNEL_TIMEOUT_MS);
 }
 
 function waitForSuccessfulExit(process: ChildProcess, name: string) {
@@ -437,6 +494,7 @@ export async function connectTts(channel: VoiceChannel, settings: TtsSpeechSetti
         activeSpeech: null,
         settings,
         settingsPanelMessage: null,
+        emptyChannelTimeout: null,
     };
     sessions.set(channel.guild.id, session);
     connection.subscribe(player);
@@ -492,7 +550,11 @@ export function announceVoiceMessage(guildId: string, channelId: string, display
     const session = sessions.get(guildId);
     if (!session || session.connection.joinConfig.channelId !== channelId) return;
 
-    const message = content.replace(/\s+/gu, ' ').trim();
+    const speaker = removeEmojiFromName(displayName);
+    const containsLink = linkPattern.test(content);
+    const message = containsLink
+        ? `${speaker} sent a link`
+        : content.replace(customEmojiMarkupPattern, '$1').replace(/\s+/gu, ' ').trim();
     if (!message) return;
     if (session.queue.length >= MAX_QUEUED_MESSAGES) {
         console.warn(`[TTS] Dropping a voice-chat message because the queue is full in guild ${guildId}.`);
@@ -502,7 +564,7 @@ export function announceVoiceMessage(guildId: string, channelId: string, display
     const clippedMessage = message.length > MAX_SPOKEN_MESSAGE_LENGTH
         ? `${message.slice(0, MAX_SPOKEN_MESSAGE_LENGTH)}. Message truncated.`
         : message;
-    session.queue.push(`${removeEmojiFromName(displayName)} said: ${clippedMessage}`);
+    session.queue.push(containsLink ? clippedMessage : `${speaker} said: ${clippedMessage}`);
     void processQueue(guildId, session);
 }
 
