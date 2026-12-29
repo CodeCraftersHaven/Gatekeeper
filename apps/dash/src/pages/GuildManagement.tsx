@@ -683,7 +683,7 @@ export function GuildManagement() {
                         {activeSystem === "temporaryVoice" && <section className="mt-8 max-w-3xl space-y-5">
                             <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
                                 <h2 className="font-semibold text-white">Room creator setup</h2>
-                                <p className="mt-1 text-sm leading-6 text-slate-400">Members join the trigger channel to create a temporary voice channel and are moved into it. The room owner gets an in-channel control panel for access, capacity, moderators, and room status.</p>
+                                <p className="mt-1 text-sm leading-6 text-slate-400">Members join the trigger channel to create a temporary voice channel and are moved into it. The room owner gets an in-channel control panel for access, capacity, moderators, and room status. Saving also enables @everyone and the bot on the trigger channel while preserving other role/member overwrites.</p>
                                 <label className="mt-5 block text-sm text-slate-300">Trigger voice channel
                                     <select value={temporaryVoiceSetup.triggerChannelId} onChange={(event) => setTemporaryVoiceSetup((current) => ({ ...current, triggerChannelId: event.target.value }))} className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white">
                                         <option value="">Choose a voice channel</option>

@@ -1,5 +1,6 @@
+import { env } from "@gatekeeper/config";
 import type { FastifyInstance, FastifyReply } from "fastify";
-import { getBotGuildChannels, getBotGuildIds, getCurrentUserGuilds, hasAdministratorPermission } from "../lib/discord.js";
+import { getBotGuildChannels, getBotGuildIds, getCurrentUserGuilds, hasAdministratorPermission, grantBotChannelPermissions } from "../lib/discord.js";
 
 type Params = { guildId: string };
 type SetupBody = {
@@ -56,6 +57,13 @@ export default async function temporaryVoiceRoutes(fastify: FastifyInstance) {
             if (categoryId && !channels.some((channel) => channel.id === categoryId && channel.type === 4)) {
                 return reply.code(400).send({ error: "Choose a category in this server, or leave the category unset." });
             }
+
+            const everyonePermissions = (1n << 10n) | (1n << 20n);
+            const botPermissions = everyonePermissions | (1n << 4n) | (1n << 11n) | (1n << 16n) | (1n << 24n);
+            await Promise.all([
+                grantBotChannelPermissions(triggerChannelId, guildId, 0, everyonePermissions.toString()),
+                grantBotChannelPermissions(triggerChannelId, env.DISCORD_CLIENT_ID, 1, botPermissions.toString()),
+            ]);
 
             const settings = await fastify.prisma.temporaryVoiceSettings.upsert({
                 where: { guildId },

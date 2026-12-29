@@ -106,11 +106,11 @@ export function getBotGuildChannels(guildId: string) {
   return discordFetch<DiscordChannel[]>(`/guilds/${guildId}/channels`, env.DISCORD_TOKEN, "Bot");
 }
 
-export function createBotVoiceChannel(guildId: string, name: string, permissionOverwrites: Array<{ id: string; allow?: string; deny?: string }>) {
+export function createBotVoiceChannel(guildId: string, name: string, permissionOverwrites: Array<{ id: string; allow?: string; deny?: string }>, parentId?: string) {
   return discordFetch<DiscordChannel>(`/guilds/${guildId}/channels`, env.DISCORD_TOKEN, "Bot", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, type: 2, permission_overwrites: permissionOverwrites }),
+    body: JSON.stringify({ name, type: 2, permission_overwrites: permissionOverwrites, ...(parentId ? { parent_id: parentId } : {}) }),
   });
 }
 
@@ -152,6 +152,21 @@ export function updateBotChannelPermissions(channelId: string, permissionOverwri
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ permission_overwrites: permissionOverwrites }),
   });
+}
+
+export async function grantBotChannelPermissions(channelId: string, overwriteId: string, type: 0 | 1, permissions: string) {
+    const channel = await discordFetch<DiscordChannel & {
+        permission_overwrites?: Array<{ id: string; type: number; allow: string; deny: string }>;
+    }>(`/channels/${channelId}`, env.DISCORD_TOKEN, "Bot");
+    const overwrite = channel.permission_overwrites?.find((entry) => entry.id === overwriteId && entry.type === type);
+    const granted = BigInt(permissions);
+    const allow = BigInt(overwrite?.allow ?? "0") | granted;
+    const deny = BigInt(overwrite?.deny ?? "0") & ~granted;
+    return discordFetch<unknown>(`/channels/${channelId}/permissions/${overwriteId}`, env.DISCORD_TOKEN, "Bot", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type, allow: allow.toString(), deny: deny.toString() }),
+    });
 }
 
 export function getBotGuildRoles(guildId: string) {

@@ -94,6 +94,24 @@ function canControl(room: TemporaryVoiceRoom, userId: string) {
     return room.ownerId === userId || room.controllerIds.includes(userId);
 }
 
+export async function configureTemporaryVoiceChannelPermissions(channel: VoiceChannel) {
+    const botId = channel.client.user?.id;
+    if (!botId) throw new Error('The bot user is unavailable while configuring voice channel permissions.');
+    markManagedChannelEdit(channel.id);
+    await channel.permissionOverwrites.edit(channel.guild.id, {
+        ViewChannel: true,
+        Connect: true,
+    });
+    await channel.permissionOverwrites.edit(botId, {
+        ViewChannel: true,
+        Connect: true,
+        SendMessages: true,
+        ReadMessageHistory: true,
+        ManageChannels: true,
+        MoveMembers: true,
+    });
+}
+
 async function replyDenied(interaction: TemporaryVoiceInteraction, content: string) {
     return interaction.reply({ content, flags: MessageFlags.Ephemeral });
 }
@@ -425,6 +443,8 @@ export async function handleTemporaryVoiceStateUpdate(oldState: VoiceState, newS
         console.error(`Temporary voice category ${settings.categoryId} is missing in guild ${newState.guild.id}.`);
         return;
     }
+    const botId = newState.client.user?.id;
+    if (!botId) throw new Error('The bot user is unavailable while creating a temporary voice room.');
     const everyone = newState.guild.roles.everyone;
     const room = await newState.guild.channels.create({
         name: `${newState.member.displayName}'s room`.slice(0, 100),
@@ -433,6 +453,17 @@ export async function handleTemporaryVoiceStateUpdate(oldState: VoiceState, newS
         userLimit: settings.defaultUserLimit,
         permissionOverwrites: [
             { id: everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect] },
+            {
+                id: botId,
+                allow: [
+                    PermissionFlagsBits.ViewChannel,
+                    PermissionFlagsBits.Connect,
+                    PermissionFlagsBits.SendMessages,
+                    PermissionFlagsBits.ReadMessageHistory,
+                    PermissionFlagsBits.ManageChannels,
+                    PermissionFlagsBits.MoveMembers,
+                ],
+            },
             { id: newState.member.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect] },
         ],
     });

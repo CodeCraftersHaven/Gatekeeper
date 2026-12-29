@@ -2,6 +2,7 @@ import type { PrismaClient } from '#utils';
 import { channelUpdater, defaultWelcomeBackgroundUrl, economyLabels } from '#utils';
 import { Sticky, stickyColors, type StickyContent } from './sticky.js';
 import { hashVerificationPassword, verificationPanelComponents } from './verification.js';
+import { configureTemporaryVoiceChannelPermissions } from './temporary-voice.js';
 import {
     ActionRowBuilder,
     BaseGuildTextChannel,
@@ -22,6 +23,7 @@ import {
     TextInputBuilder,
     TextInputStyle,
     TextChannel,
+    VoiceChannel,
     type ButtonInteraction,
     type ChannelSelectMenuInteraction,
     type ModalSubmitInteraction,
@@ -249,6 +251,20 @@ function temporaryVoiceLimitModal(defaultUserLimit: number) {
                     .setRequired(true)
                     .setMaxLength(2)
                     .setValue(String(defaultUserLimit)),
+            ),
+        );
+}
+
+function temporaryVoiceCreateModal() {
+    return new ModalBuilder()
+        .setCustomId('setup-tempvoice-create-submit')
+        .setTitle('Create temporary voice setup')
+        .addLabelComponents(
+            new LabelBuilder().setLabel('New category name').setTextInputComponent(
+                new TextInputBuilder().setCustomId('tempvoice-category-name').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(100).setValue('Temporary Rooms'),
+            ),
+            new LabelBuilder().setLabel('New join-to-create channel name').setTextInputComponent(
+                new TextInputBuilder().setCustomId('tempvoice-trigger-name').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(100).setValue('Join to Create'),
             ),
         );
 }
@@ -537,7 +553,7 @@ export async function buildSetupContainer(system: SetupSystem, guildId: string, 
     if (system === 'temporary-voice') {
         const settings = await prisma.temporaryVoiceSettings.findUnique({ where: { guildId } });
         return container
-            .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## Temporary voice channels\nStatus: **${settings?.enabled ? 'Enabled' : 'Not configured'}**\n\nJoin-to-create channel: **${settings?.triggerChannelId ? `<#${settings.triggerChannelId}>` : 'Not configured'}**\nCreated room category: **${settings?.categoryId ? `<#${settings.categoryId}>` : 'Same level as trigger channel'}**\nDefault capacity: **${settings?.defaultUserLimit ? settings.defaultUserLimit : 'Unlimited'}**\n\nMembers who join the trigger channel get a temporary room and are moved into it. Room owners manage access and moderators from the room chat panel.`))
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## Temporary voice channels\nStatus: **${settings?.enabled ? 'Enabled' : 'Not configured'}**\n\nJoin-to-create channel: **${settings?.triggerChannelId ? `<#${settings.triggerChannelId}>` : 'Not configured'}**\nCreated room category: **${settings?.categoryId ? `<#${settings.categoryId}>` : 'Same level as trigger channel'}**\nDefault capacity: **${settings?.defaultUserLimit ? settings.defaultUserLimit : 'Unlimited'}**\n\nCreate a dedicated category and trigger channel, or select an existing voice channel below. Existing-channel setup enables @everyone to view and connect and gives the bot the permissions it needs; other role/member overwrites are preserved.`))
             .addActionRowComponents(new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
                 new ChannelSelectMenuBuilder()
                     .setCustomId('setup-tempvoice/trigger')
@@ -555,6 +571,7 @@ export async function buildSetupContainer(system: SetupSystem, guildId: string, 
                     .setDefaultChannels(settings?.categoryId ? [settings.categoryId] : []),
             ))
             .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(
+                new ButtonBuilder().setCustomId('setup-tempvoice-create').setLabel('Create category + channel').setStyle(ButtonStyle.Success),
                 new ButtonBuilder().setCustomId('setup-tempvoice-limit').setLabel('Set default room capacity').setStyle(ButtonStyle.Primary).setDisabled(!settings?.triggerChannelId),
                 new ButtonBuilder().setCustomId('setup-disable/temporary-voice').setLabel('Disable temporary voice').setStyle(ButtonStyle.Danger).setDisabled(!settings?.enabled),
             ))
@@ -924,6 +941,9 @@ export async function handleSetupInteraction(interaction: SetupInteraction, deps
         if (field === 'trigger') {
             const triggerChannelId = interaction.values[0];
             if (!triggerChannelId) return interaction.reply({ content: 'Choose a trigger voice channel.', flags: MessageFlags.Ephemeral });
+            const triggerChannel = interaction.guild?.channels.cache.get(triggerChannelId);
+            if (!(triggerChannel instanceof VoiceChannel)) return interaction.reply({ content: 'Choose an existing voice channel in this server.', flags: MessageFlags.Ephemeral });
+            await configureTemporaryVoiceChannelPermissions(triggerChannel);
             await deps.prisma.temporaryVoiceSettings.upsert({
                 where: { guildId: interaction.guildId! },
                 update: { triggerChannelId, enabled: true },
@@ -1030,6 +1050,7 @@ export async function handleSetupInteraction(interaction: SetupInteraction, deps
             if (!settings) return interaction.reply({ content: 'Choose the join-to-create voice channel first.', flags: MessageFlags.Ephemeral });
             return interaction.showModal(temporaryVoiceLimitModal(settings.defaultUserLimit));
         }
+        if (interaction.customId === 'setup-tempvoice-create') return interaction.showModal(temporaryVoiceCreateModal());
         if (interaction.customId === 'setup-sticky-new') {
             stickySetupDrafts.set(stickyDraftKey(interaction.guildId!, interaction.user.id), newStickyDraft());
             return interaction.update({ components: [await buildSetupContainer('stickies', interaction.guildId!, deps.prisma, interaction.user.id)], flags: MessageFlags.IsComponentsV2 });
@@ -1211,6 +1232,59 @@ export async function handleSetupInteraction(interaction: SetupInteraction, deps
             data: { defaultUserLimit: limit, enabled: true },
         });
         return interaction.reply({ content: `Default temporary room capacity set to ${limit || 'unlimited'}.`, flags: MessageFlags.Ephemeral });
+    }
+    if (interaction.isModalSubmit() && interaction.customId === 'setup-tempvoice-create-submit') {
+        const guild = interaction.guild;
+        if (!guild) return interaction.reply({ content: 'The server could not be loaded.', flags: MessageFlags.Ephemeral });
+        const categoryName = interaction.fields.getTextInputValue('tempvoice-category-name').trim();
+        const triggerName = interaction.fields.getTextInputValue('tempvoice-trigger-name').trim();
+        if (!categoryName || !triggerName) return interaction.reply({ content: 'Enter both a category name and a voice channel name.', flags: MessageFlags.Ephemeral });
+        const everyone = { id: guild.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect] };
+        const botId = interaction.client.user.id;
+        const botPermissions = [
+            PermissionFlagsBits.ViewChannel,
+            PermissionFlagsBits.Connect,
+            PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.ReadMessageHistory,
+            PermissionFlagsBits.ManageChannels,
+            PermissionFlagsBits.MoveMembers,
+        ];
+        const bot = { id: botId, allow: botPermissions };
+        const category = await guild.channels.create({
+            name: categoryName,
+            type: ChannelType.GuildCategory,
+            permissionOverwrites: [everyone, bot],
+            reason: `Temporary voice setup by ${interaction.user.id}`,
+        });
+        let trigger: VoiceChannel | undefined;
+        try {
+            const created = await guild.channels.create({
+                name: triggerName,
+                type: ChannelType.GuildVoice,
+                parent: category.id,
+                permissionOverwrites: [everyone, bot],
+                reason: `Temporary voice setup by ${interaction.user.id}`,
+            });
+            if (!(created instanceof VoiceChannel)) throw new Error('Discord did not create a voice channel.');
+            trigger = created;
+            await deps.prisma.temporaryVoiceSettings.upsert({
+                where: { guildId: guild.id },
+                update: { triggerChannelId: trigger.id, categoryId: category.id, enabled: true },
+                create: { guildId: guild.id, triggerChannelId: trigger.id, categoryId: category.id },
+            });
+        } catch (error) {
+            await trigger?.delete('Temporary voice setup failed').catch((cleanupError) => {
+                console.error(`Failed to remove temporary voice trigger ${trigger?.id}:`, cleanupError);
+            });
+            await category.delete('Temporary voice setup failed').catch((cleanupError) => {
+                console.error(`Failed to remove temporary voice category ${category.id}:`, cleanupError);
+            });
+            throw error;
+        }
+        return interaction.reply({
+            content: `Temporary voice is enabled. Join <#${trigger.id}> to create a room in <#${category.id}>. The bot configured the category, trigger, and bot permissions.`,
+            flags: MessageFlags.Ephemeral,
+        });
     }
     if (interaction.isModalSubmit() && interaction.customId === 'setup-leveling-rewards') {
         const value = (id: string) => Math.max(0, Number.parseInt(interaction.fields.getTextInputValue(id), 10) || 0);
