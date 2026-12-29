@@ -514,6 +514,9 @@ export default async function guildRoutes(fastify: FastifyInstance) {
 
         await fastify.prisma.$transaction(async (transaction) => {
           await transaction.systemSetupPanel.deleteMany({ where: { gID: guildId, system } });
+          if (system === "temporaryVoice") {
+            await transaction.temporaryVoiceSettings.updateMany({ where: { guildId }, data: { enabled: false } });
+          }
           if (system === "welcome") await transaction.welcomeSettings.deleteMany({ where: { gID: guildId } });
           if (system === "birthdays") {
             await transaction.birthdaySubscription.deleteMany({ where: { gID: guildId } });

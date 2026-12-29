@@ -35,6 +35,45 @@ model SystemSetupPanel {
     @@unique([gID, system])
 }
 
+model TemporaryVoiceSettings {
+    guildId          String @id
+    triggerChannelId String
+    categoryId       String?
+    defaultUserLimit Int    @default(0)
+    enabled          Boolean @default(true)
+
+    rooms TemporaryVoiceRoom[]
+}
+
+model TemporaryVoiceRoom {
+    channelId       String   @id
+    guildId         String
+    ownerId          String
+    panelMessageId  String   @default("")
+    status           String   @default("")
+    controllerIds    String[] @default([])
+    allowedUserIds   String[] @default([])
+    blockedUserIds   String[] @default([])
+    allowAll         Boolean  @default(true)
+    panelLocked      Boolean  @default(false)
+    createdAt        DateTime @default(now())
+
+    settings TemporaryVoiceSettings @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
+    members  TemporaryVoiceRoomMember[]
+
+    @@index([guildId])
+}
+
+model TemporaryVoiceRoomMember {
+    channelId String
+    userId    String
+    joinedAt  DateTime @default(now())
+    room      TemporaryVoiceRoom @relation(fields: [channelId], references: [channelId], onDelete: Cascade)
+
+    @@id([channelId, userId])
+    @@index([channelId, joinedAt])
+}
+
 model MoneyUser {
     id       String        @id
     username String

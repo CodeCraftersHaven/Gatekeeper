@@ -1,11 +1,14 @@
 import { eventModule, EventType, Service } from '@sern/handler';
 import { Events } from 'discord.js';
-import { handleSetupInteraction, handleCraftCollectInteraction, handleFarmInteraction, handleGameHubInteraction, handleWalletInteraction, handlePollInteraction, handleTtsSettingsInteraction, handleVerificationInteraction, handleVerificationPasswordChange, handleYoutubeUploadSetupMessage, YOUTUBE_SETUP_MESSAGE_MODAL_ID } from '#utils';
+import { handleSetupInteraction, handleCraftCollectInteraction, handleFarmInteraction, handleGameHubInteraction, handleWalletInteraction, handlePollInteraction, handleTtsSettingsInteraction, handleVerificationInteraction, handleVerificationPasswordChange, handleYoutubeUploadSetupMessage, YOUTUBE_SETUP_MESSAGE_MODAL_ID, handleTemporaryVoiceInteraction } from '#utils';
 
 export default eventModule({
     name: Events.InteractionCreate,
     type: EventType.Discord,
     execute: interaction => {
+        if ((interaction.isButton() || interaction.isUserSelectMenu() || interaction.isModalSubmit()) && interaction.customId.startsWith('tempvoice:')) {
+            return handleTemporaryVoiceInteraction(interaction, Service('prisma'));
+        }
         if (interaction.isModalSubmit() && interaction.customId === 'verification-password-change-submit') {
             return handleVerificationPasswordChange(interaction, Service('prisma'));
         }

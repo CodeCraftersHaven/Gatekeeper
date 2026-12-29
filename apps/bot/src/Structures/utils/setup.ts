@@ -29,7 +29,7 @@ import {
     type StringSelectMenuInteraction,
 } from 'discord.js';
 
-export type SetupSystem = 'welcome' | 'birthdays' | 'community' | 'counting' | 'server-stats' | 'leveling' | 'reaction-roles' | 'verification' | 'economy' | 'stickies';
+export type SetupSystem = 'welcome' | 'birthdays' | 'community' | 'counting' | 'server-stats' | 'leveling' | 'reaction-roles' | 'verification' | 'economy' | 'stickies' | 'temporary-voice';
 type SetupInteraction = ButtonInteraction | ChannelSelectMenuInteraction | ModalSubmitInteraction | RoleSelectMenuInteraction | StringSelectMenuInteraction;
 const positions = ['left', 'middle', 'right'] as const;
 
@@ -85,6 +85,7 @@ function systemSelector(selected?: SetupSystem) {
             { label: 'Verification', value: 'verification', description: 'Configure reaction, button, or password verification.', default: selected === 'verification' },
             { label: 'Economy', value: 'economy', description: 'Customize currency and bank settings.', default: selected === 'economy' },
             { label: 'Sticky messages', value: 'stickies', description: 'Create and manage per-channel sticky messages.', default: selected === 'stickies' },
+            { label: 'Temporary voice channels', value: 'temporary-voice', description: 'Create member-owned temporary voice rooms.', default: selected === 'temporary-voice' },
         ])
     );
 }
@@ -106,6 +107,7 @@ const systemLabels: Record<SetupSystem, string> = {
     verification: 'Verification',
     economy: 'Economy',
     stickies: 'Sticky messages',
+    'temporary-voice': 'Temporary voice channels',
 };
 
 type SystemDefinition = {
@@ -188,6 +190,12 @@ const systemDefinitions: Record<SetupSystem, SystemDefinition> = {
         },
         disable: async (prisma, guildId) => { await prisma.stickySettings.deleteMany({ where: { guildId } }); },
     },
+    'temporary-voice': {
+        enable: async () => { },
+        disable: async (prisma, guildId) => {
+            await prisma.temporaryVoiceSettings.updateMany({ where: { guildId }, data: { enabled: false } });
+        },
+    },
 };
 
 function isSetupSystem(value: string): value is SetupSystem {
@@ -227,6 +235,22 @@ function economyModal() {
         field('currency-image', 'Currency image URL', 'https://example.com/currency.png'),
         field('bank-image', 'Bank image URL', 'https://example.com/bank.png'),
     );
+}
+
+function temporaryVoiceLimitModal(defaultUserLimit: number) {
+    return new ModalBuilder()
+        .setCustomId('setup-tempvoice-limit-submit')
+        .setTitle('Default room capacity')
+        .addLabelComponents(
+            new LabelBuilder().setLabel('Maximum members (0 means unlimited)').setTextInputComponent(
+                new TextInputBuilder()
+                    .setCustomId('tempvoice-default-limit')
+                    .setStyle(TextInputStyle.Short)
+                    .setRequired(true)
+                    .setMaxLength(2)
+                    .setValue(String(defaultUserLimit)),
+            ),
+        );
 }
 
 function stickyContentModal(draft: StickySetupDraft) {
@@ -510,6 +534,32 @@ export function buildSetupOverview() {
 
 export async function buildSetupContainer(system: SetupSystem, guildId: string, prisma: PrismaClient, userId?: string) {
     const container = new ContainerBuilder().addActionRowComponents(systemSelector(system));
+    if (system === 'temporary-voice') {
+        const settings = await prisma.temporaryVoiceSettings.findUnique({ where: { guildId } });
+        return container
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## Temporary voice channels\nStatus: **${settings?.enabled ? 'Enabled' : 'Not configured'}**\n\nJoin-to-create channel: **${settings?.triggerChannelId ? `<#${settings.triggerChannelId}>` : 'Not configured'}**\nCreated room category: **${settings?.categoryId ? `<#${settings.categoryId}>` : 'Same level as trigger channel'}**\nDefault capacity: **${settings?.defaultUserLimit ? settings.defaultUserLimit : 'Unlimited'}**\n\nMembers who join the trigger channel get a temporary room and are moved into it. Room owners manage access and moderators from the room chat panel.`))
+            .addActionRowComponents(new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
+                new ChannelSelectMenuBuilder()
+                    .setCustomId('setup-tempvoice/trigger')
+                    .setPlaceholder('Choose join-to-create voice channel')
+                    .setChannelTypes(ChannelType.GuildVoice)
+                    .setDefaultChannels(settings?.triggerChannelId ? [settings.triggerChannelId] : []),
+            ))
+            .addActionRowComponents(new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
+                new ChannelSelectMenuBuilder()
+                    .setCustomId('setup-tempvoice/category')
+                    .setPlaceholder('Optional: choose room category')
+                    .setMinValues(0)
+                    .setMaxValues(1)
+                    .setChannelTypes(ChannelType.GuildCategory)
+                    .setDefaultChannels(settings?.categoryId ? [settings.categoryId] : []),
+            ))
+            .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(
+                new ButtonBuilder().setCustomId('setup-tempvoice-limit').setLabel('Set default room capacity').setStyle(ButtonStyle.Primary).setDisabled(!settings?.triggerChannelId),
+                new ButtonBuilder().setCustomId('setup-disable/temporary-voice').setLabel('Disable temporary voice').setStyle(ButtonStyle.Danger).setDisabled(!settings?.enabled),
+            ))
+            .addActionRowComponents(overviewButton());
+    }
     if (system === 'welcome') {
         const settings = await prisma.welcomeSettings.upsert({ where: { gID: guildId }, update: {}, create: { gID: guildId } });
         const content = await prisma.botWelcomeMessages.findUnique({ where: { gID: guildId } });
@@ -868,6 +918,28 @@ export async function handleSetupInteraction(interaction: SetupInteraction, deps
         }
         return interaction.update({ components: [await buildSetupContainer('verification', interaction.guildId!, deps.prisma)], flags: MessageFlags.IsComponentsV2 });
     }
+    if (interaction.isChannelSelectMenu() && interaction.customId.startsWith('setup-tempvoice/')) {
+        const field = interaction.customId.split('/')[1];
+        const settings = await deps.prisma.temporaryVoiceSettings.findUnique({ where: { guildId: interaction.guildId! } });
+        if (field === 'trigger') {
+            const triggerChannelId = interaction.values[0];
+            if (!triggerChannelId) return interaction.reply({ content: 'Choose a trigger voice channel.', flags: MessageFlags.Ephemeral });
+            await deps.prisma.temporaryVoiceSettings.upsert({
+                where: { guildId: interaction.guildId! },
+                update: { triggerChannelId, enabled: true },
+                create: { guildId: interaction.guildId!, triggerChannelId, defaultUserLimit: 0 },
+            });
+        } else if (field === 'category') {
+            if (!settings) return interaction.reply({ content: 'Choose a join-to-create voice channel first.', flags: MessageFlags.Ephemeral });
+            await deps.prisma.temporaryVoiceSettings.update({
+                where: { guildId: interaction.guildId! },
+                data: { categoryId: interaction.values[0] ?? null },
+            });
+        } else {
+            return;
+        }
+        return interaction.update({ components: [await buildSetupContainer('temporary-voice', interaction.guildId!, deps.prisma)], flags: MessageFlags.IsComponentsV2 });
+    }
     if (interaction.isChannelSelectMenu() && (interaction.customId === 'setup-birthday-announcement-channel' || interaction.customId === 'setup-birthday-log-channel')) {
         const field = interaction.customId === 'setup-birthday-announcement-channel' ? 'announceChannelId' : 'logChannelId';
         await deps.prisma.birthdaySettings.upsert({
@@ -953,6 +1025,11 @@ export async function handleSetupInteraction(interaction: SetupInteraction, deps
     }
     if (interaction.isButton()) {
         if (interaction.customId === 'setup-overview') return interaction.update({ components: [buildSetupOverview()], flags: MessageFlags.IsComponentsV2 });
+        if (interaction.customId === 'setup-tempvoice-limit') {
+            const settings = await deps.prisma.temporaryVoiceSettings.findUnique({ where: { guildId: interaction.guildId! } });
+            if (!settings) return interaction.reply({ content: 'Choose the join-to-create voice channel first.', flags: MessageFlags.Ephemeral });
+            return interaction.showModal(temporaryVoiceLimitModal(settings.defaultUserLimit));
+        }
         if (interaction.customId === 'setup-sticky-new') {
             stickySetupDrafts.set(stickyDraftKey(interaction.guildId!, interaction.user.id), newStickyDraft());
             return interaction.update({ components: [await buildSetupContainer('stickies', interaction.guildId!, deps.prisma, interaction.user.id)], flags: MessageFlags.IsComponentsV2 });
@@ -1124,6 +1201,17 @@ export async function handleSetupInteraction(interaction: SetupInteraction, deps
         return interaction.reply({ content: 'Welcome content saved. Preview it in the welcome panel before enabling the system.', flags: MessageFlags.Ephemeral });
     }
     if (interaction.isModalSubmit() && interaction.customId === 'setup-server-stats-create') return createServerStatsChannels(interaction, deps.prisma);
+    if (interaction.isModalSubmit() && interaction.customId === 'setup-tempvoice-limit-submit') {
+        const limit = Number(interaction.fields.getTextInputValue('tempvoice-default-limit'));
+        if (!Number.isInteger(limit) || limit < 0 || limit > 99) {
+            return interaction.reply({ content: 'Enter a whole number between 0 and 99. Use 0 for unlimited.', flags: MessageFlags.Ephemeral });
+        }
+        await deps.prisma.temporaryVoiceSettings.update({
+            where: { guildId: interaction.guildId! },
+            data: { defaultUserLimit: limit, enabled: true },
+        });
+        return interaction.reply({ content: `Default temporary room capacity set to ${limit || 'unlimited'}.`, flags: MessageFlags.Ephemeral });
+    }
     if (interaction.isModalSubmit() && interaction.customId === 'setup-leveling-rewards') {
         const value = (id: string) => Math.max(0, Number.parseInt(interaction.fields.getTextInputValue(id), 10) || 0);
         await deps.prisma.levelSettings.upsert({ where: { gID: interaction.guildId! }, update: { firstReward: value('first-reward'), secondReward: value('second-reward'), thirdReward: value('third-reward'), participantReward: value('participant-reward') }, create: { gID: interaction.guildId!, firstReward: value('first-reward'), secondReward: value('second-reward'), thirdReward: value('third-reward'), participantReward: value('participant-reward') } });

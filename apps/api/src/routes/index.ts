@@ -8,6 +8,7 @@ import stickyRoutes from "./sticky.js";
 import containerRoutes from "./containers.js";
 import premiumRoutes from "./premium.js";
 import youtubeUploadRoutes from "./youtube-uploads.js";
+import temporaryVoiceRoutes from "./temporary-voice.js";
 
 export default async function router(
     fastify: FastifyInstance,
@@ -21,4 +22,5 @@ export default async function router(
     await fastify.register(containerRoutes, { prefix: "/guilds" });
     await fastify.register(premiumRoutes, { prefix: "/premium" });
     await fastify.register(youtubeUploadRoutes, { prefix: "/guilds" });
+    await fastify.register(temporaryVoiceRoutes, { prefix: "/guilds" });
 }

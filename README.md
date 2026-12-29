@@ -100,8 +100,13 @@ Available systems include:
 - Counting
 - Reaction roles
 - Economy
+- Temporary voice channels
 
-System configuration uses Discord buttons, channel selectors, role selectors, and modals where appropriate. Setup panels can be enabled or disabled per system. Enabling a system can post a one-time informational embed in an administrator-selected channel, with an optional note that identifies and mentions the administrator who created it. Disabling a system removes its setup panel and clears its enabled state and channel configuration.
+System configuration uses Discord buttons, channel selectors, role selectors, and modals where appropriate. Setup panels can be enabled or disabled per system. Enabling a system can post a one-time informational embed in an administrator-selected channel, with an optional note that identifies and mentions the administrator who created it. Disabling a system removes its setup panel and clears its enabled state and channel configuration; temporary voice setup is retained so active rooms can finish their cleanup.
+
+Temporary voice channels can be configured from `/setup` or the guild dashboard. Choose a join-to-create voice channel, an optional category, and a default room capacity. Members who join the trigger are moved into a new room with a control panel in its chat. Room owners can edit its name and voice status, set capacity, control who may connect, delegate panel access, and kick or block members. Empty rooms are deleted automatically. Administrator edits pause owner controls until an administrator restores access from the room panel.
+
+The bot needs permission to manage channels, move members, and send messages in voice-channel chats for this feature.
 
 ### Welcome System
 

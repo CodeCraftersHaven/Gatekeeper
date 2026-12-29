@@ -29,3 +29,4 @@ export * from "./adapters/Cooldowns.js";
 export * from './tts.js';
 export * from './premium.js';
 export * from './youtube-uploads.js';
+export * from './temporary-voice.js';

@@ -29,6 +29,8 @@ import {
     getYoutubeUploadSetup,
     saveYoutubeUploadSetup,
     type YoutubeUploadSetup,
+    getTemporaryVoiceSetup,
+    saveTemporaryVoiceSetup,
 } from "../lib/api";
 
 const defaultWelcomeBackgroundUrl = "https://i.imgur.com/Elc3vro.png";
@@ -95,6 +97,11 @@ const systemGroups = {
     youtubeUploads: {
         label: "YouTube upload alerts",
         description: "Set up YouTube upload notifications and customize their message.",
+        fields: [] as Array<keyof GuildSettings>,
+    },
+    temporaryVoice: {
+        label: "Temporary voice channels",
+        description: "Let members create private or public voice rooms by joining a trigger channel.",
         fields: [] as Array<keyof GuildSettings>,
     },
     reactionRoles: {
@@ -234,6 +241,7 @@ export function GuildManagement() {
     });
     const [youtubeSubscription, setYoutubeSubscription] = useState<YoutubeUploadSetup | null>(null);
     const [youtubeLoading, setYoutubeLoading] = useState(false);
+    const [temporaryVoiceSetup, setTemporaryVoiceSetup] = useState({ triggerChannelId: "", categoryId: "", defaultUserLimit: 0 });
 
     useEffect(() => {
         if (!guildId) return;
@@ -335,6 +343,17 @@ export function GuildManagement() {
             .finally(() => setYoutubeLoading(false));
     }, [guildId, activeSystem, channels]);
 
+    useEffect(() => {
+        if (!guildId || activeSystem !== "temporaryVoice") return;
+        getTemporaryVoiceSetup(guildId)
+            .then(({ settings: setup }) => setTemporaryVoiceSetup({
+                triggerChannelId: setup?.triggerChannelId ?? "",
+                categoryId: setup?.categoryId ?? "",
+                defaultUserLimit: setup?.defaultUserLimit ?? 0,
+            }))
+            .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load temporary voice setup."));
+    }, [guildId, activeSystem]);
+
     const welcomeBackgroundUrl = settings.welcomeBackgroundUrl?.trim() || defaultWelcomeBackgroundUrl;
     const previewBackgroundUrl = backgroundImageFailed ? defaultWelcomeBackgroundUrl : welcomeBackgroundUrl;
     const previewAvatarUrl = user ? avatarUrl(user) : "https://cdn.discordapp.com/embed/avatars/0.png";
@@ -364,6 +383,21 @@ export function GuildManagement() {
         if (!guildId) return;
         if (activeSystem === "youtubeUploads") {
             await saveYoutubeSetup();
+            return;
+        }
+        if (activeSystem === "temporaryVoice") {
+            if (!guildId) return;
+            setSaving(true);
+            setError(null);
+            setNotice(null);
+            try {
+                await saveTemporaryVoiceSetup(guildId, temporaryVoiceSetup);
+                setNotice("Temporary voice channel setup saved.");
+            } catch (err) {
+                setError(err instanceof ApiError ? err.message : "Failed to save temporary voice setup.");
+            } finally {
+                setSaving(false);
+            }
             return;
         }
         setSaving(true);
@@ -481,8 +515,10 @@ export function GuildManagement() {
         setNotice(null);
         try {
             await disableGuildSystem(guildId, activeSystem);
-            setNotice(`${systemGroups[activeSystem].label} disabled and removed.`);
-            window.location.reload();
+            setNotice(activeSystem === "temporaryVoice"
+                ? `${systemGroups[activeSystem].label} disabled. Existing rooms will close when empty.`
+                : `${systemGroups[activeSystem].label} disabled and removed.`);
+            if (activeSystem !== "temporaryVoice") window.location.reload();
         } catch (err) {
             setError(err instanceof ApiError ? err.message : "Failed to disable system.");
         } finally {
@@ -642,6 +678,30 @@ export function GuildManagement() {
                                     <option value="right">Right</option>
                                 </select>
                             </label>}
+                        </section>}
+
+                        {activeSystem === "temporaryVoice" && <section className="mt-8 max-w-3xl space-y-5">
+                            <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+                                <h2 className="font-semibold text-white">Room creator setup</h2>
+                                <p className="mt-1 text-sm leading-6 text-slate-400">Members join the trigger channel to create a temporary voice channel and are moved into it. The room owner gets an in-channel control panel for access, capacity, moderators, and room status.</p>
+                                <label className="mt-5 block text-sm text-slate-300">Trigger voice channel
+                                    <select value={temporaryVoiceSetup.triggerChannelId} onChange={(event) => setTemporaryVoiceSetup((current) => ({ ...current, triggerChannelId: event.target.value }))} className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white">
+                                        <option value="">Choose a voice channel</option>
+                                        {channels.filter((channel) => channel.type === 2).map((channel) => <option key={channel.id} value={channel.id}>{channelOptionLabel(channel)}</option>)}
+                                    </select>
+                                </label>
+                                <label className="mt-4 block text-sm text-slate-300">Category for created rooms (optional)
+                                    <select value={temporaryVoiceSetup.categoryId} onChange={(event) => setTemporaryVoiceSetup((current) => ({ ...current, categoryId: event.target.value }))} className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white">
+                                        <option value="">Same level as trigger channel</option>
+                                        {channels.filter((channel) => channel.type === 4).map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
+                                    </select>
+                                </label>
+                                <label className="mt-4 block text-sm text-slate-300">Default room capacity
+                                    <input type="number" min={0} max={99} value={temporaryVoiceSetup.defaultUserLimit} onChange={(event) => setTemporaryVoiceSetup((current) => ({ ...current, defaultUserLimit: Number(event.target.value) }))} className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white" />
+                                    <span className="mt-1 block text-xs text-slate-400">0 means unlimited. Owners can change capacity for their room.</span>
+                                </label>
+                                <p className="mt-5 rounded-lg border border-white/10 bg-black/10 p-3 text-xs leading-5 text-slate-400">You can also configure this feature from the bot’s <code>/setup</code> command. Existing rooms are left alone when the system is disabled and are deleted automatically once empty.</p>
+                            </div>
                         </section>}
 
                         {activeSystem === "reactionRoles" && <section className="mt-8 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.8fr)]">

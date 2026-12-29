@@ -148,6 +148,22 @@ export const saveYoutubeUploadSetup = (guildId: string, setup: Pick<YoutubeUploa
 export const deleteYoutubeUploadSetup = (guildId: string) =>
   apiFetch<{ deleted: boolean }>(`/guilds/${guildId}/youtube-uploads`, { method: "DELETE" });
 
+export type TemporaryVoiceSetup = {
+  guildId: string;
+  triggerChannelId: string;
+  categoryId: string | null;
+  defaultUserLimit: number;
+  enabled: boolean;
+};
+export const getTemporaryVoiceSetup = (guildId: string) =>
+  apiFetch<{ settings: TemporaryVoiceSetup | null }>(`/guilds/${guildId}/temporary-voice`);
+export const saveTemporaryVoiceSetup = (guildId: string, setup: Pick<TemporaryVoiceSetup, "triggerChannelId" | "categoryId" | "defaultUserLimit">) =>
+  apiFetch<{ settings: TemporaryVoiceSetup }>(`/guilds/${guildId}/temporary-voice`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(setup),
+  });
+
 // Container APIs
 export const getContainers = (guildId: string) => apiFetch<Container[]>(`/guilds/${guildId}/containers`);
 export const getContainer = (guildId: string, containerId: string) => apiFetch<Container>(`/guilds/${guildId}/containers/${containerId}`);
