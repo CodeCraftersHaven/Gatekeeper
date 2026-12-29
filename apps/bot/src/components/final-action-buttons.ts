@@ -48,6 +48,48 @@ export default commandModule({
             });
         }
 
+        if (action === "delete") {
+            if (draft.messageId) {
+                if (!draft.channelId) {
+                    return ctx.followUp({
+                        content: "❌ This container has a message ID but no channel ID, so its posted message cannot be removed.",
+                        flags: MessageFlags.Ephemeral,
+                    });
+                }
+
+                const channel = await ctx.client.channels.fetch(draft.channelId).catch(() => null);
+                if (!channel || !channel.isTextBased() || !("messages" in channel)) {
+                    return ctx.followUp({
+                        content: `❌ Could not access the channel <#${draft.channelId}> to remove this container's message.`,
+                        flags: MessageFlags.Ephemeral,
+                    });
+                }
+
+                try {
+                    await channel.messages.delete(draft.messageId);
+                } catch (error) {
+                    const isUnknownMessage =
+                        typeof error === "object" &&
+                        error !== null &&
+                        "code" in error &&
+                        error.code === 10008;
+                    if (!isUnknownMessage) {
+                        return ctx.followUp({
+                            content: `❌ Could not delete the container message in <#${draft.channelId}>. The database entry was kept.`,
+                            flags: MessageFlags.Ephemeral,
+                        });
+                    }
+                }
+            }
+
+            await prisma.container.delete({ where: { id: draft.id } });
+
+            return ctx.editReply({
+                flags: MessageFlags.IsComponentsV2,
+                components: [statusContainer(`✅ Container **${draft.name}** and its database entry were deleted.`, 0x57f287)],
+            });
+        }
+
         if (action === "save") {
             const updated = await prisma.container.update({
                 where: { id: draft.id },

@@ -232,6 +232,16 @@ export async function buildEditorPayload(draft: Container) {
             .setStyle(ButtonStyle.Danger)
     );
 
+    if (draft.isSaved || draft.messageId) {
+        actionButtons.addComponents(
+            new ButtonBuilder()
+                .setCustomId(`fb/${draft.id}/delete`)
+                .setLabel("Delete Container")
+                .setEmoji("🗑️")
+                .setStyle(ButtonStyle.Danger)
+        );
+    }
+
     components.push(actionButtons);
 
     return {
