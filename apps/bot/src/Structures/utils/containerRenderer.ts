@@ -14,15 +14,8 @@ import {
     ThumbnailBuilder,
 } from "discord.js";
 import type { Container } from "@prisma/client";
-import type { ContainerBlock, ContainerButtonStyle } from "@gatekeeper/types"
+import type { ContainerBlock } from "@gatekeeper/types"
 import { getEmoji } from "#utils";
-
-const sectionButtonStyles: Record<Exclude<ContainerButtonStyle, "link">, ButtonStyle> = {
-    primary: ButtonStyle.Primary,
-    secondary: ButtonStyle.Secondary,
-    success: ButtonStyle.Success,
-    danger: ButtonStyle.Danger,
-};
 
 /**
  * Builds the standalone ContainerBuilder from a Prisma Container record.
@@ -79,19 +72,12 @@ export function buildFinalContainer(
                     }
                     section.setThumbnailAccessory(thumb);
                 } else if (block.accessory?.type === "button") {
-                    const button = new ButtonBuilder()
-                        .setLabel(block.accessory.label)
-                        .setStyle(
-                            block.accessory.style === "link"
-                                ? ButtonStyle.Link
-                                : sectionButtonStyles[block.accessory.style]
-                        );
-                    if (block.accessory.style === "link") {
-                        button.setURL(block.accessory.url);
-                    } else {
-                        button.setCustomId(block.accessory.customId);
-                    }
-                    section.setButtonAccessory(button);
+                    section.setButtonAccessory(
+                        new ButtonBuilder()
+                            .setStyle(ButtonStyle.Link)
+                            .setLabel(block.accessory.label)
+                            .setURL(block.accessory.url)
+                    );
                 }
 
                 container.addSectionComponents(section);

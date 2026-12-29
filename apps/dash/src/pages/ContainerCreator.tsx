@@ -8,7 +8,7 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import type { ContainerBlock, ContainerButtonStyle, ContainerContent } from "@gatekeeper/types";
+import type { ContainerBlock, ContainerContent } from "@gatekeeper/types";
 import { ApiError, createContainer, getContainers, updateContainer } from "../lib/api";
 import { GuildNavigationMenu } from "../components/GuildNavigationMenu";
 import { Navbar } from "../components/Navbar";
@@ -45,11 +45,8 @@ function isContainerBlock(value: unknown): value is ContainerBlock {
       isRecord(accessory) &&
       accessory.type === "button" &&
       typeof accessory.label === "string" &&
-      (accessory.style === "link"
-        ? typeof accessory.url === "string"
-        : typeof accessory.style === "string" &&
-          ["primary", "secondary", "success", "danger"].includes(accessory.style) &&
-          typeof accessory.customId === "string");
+      accessory.style === "link" &&
+      typeof accessory.url === "string";
     const validAccessory =
       accessory === undefined ||
       (isRecord(accessory) &&
@@ -146,20 +143,6 @@ function isWebUrl(value: string) {
   }
 }
 
-function buttonPreviewClass(style: ContainerButtonStyle) {
-  switch (style) {
-    case "primary":
-      return "bg-[#5865f2]";
-    case "secondary":
-    case "link":
-      return "bg-[#4e5058]";
-    case "success":
-      return "bg-[#248046]";
-    case "danger":
-      return "bg-[#da373c]";
-  }
-}
-
 const fieldClass =
   "mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white outline-none transition focus:border-discord-blurple";
 
@@ -230,15 +213,10 @@ export default function ContainerCreator() {
     }
 
     const invalidButton = form.blocks.some(
-      (block) =>
-        block.type === "section" &&
-        block.accessory?.type === "button" &&
-        (block.accessory.style === "link"
-          ? !isWebUrl(block.accessory.url)
-          : !block.accessory.customId.trim())
+      (block) => block.type === "section" && block.accessory?.type === "button" && !isWebUrl(block.accessory.url)
     );
     if (invalidButton) {
-      setError("Link buttons need a valid URL, and other button styles need a custom ID.");
+      setError("Link buttons need a valid URL.");
       return;
     }
 
@@ -456,7 +434,7 @@ function BlockEditor({
           >
             <option value="none">None</option>
             <option value="thumbnail">Thumbnail</option>
-            <option value="button">Button</option>
+            <option value="button">Link button</option>
           </select>
         </label>
         {block.accessory?.type === "thumbnail" && (
@@ -467,58 +445,9 @@ function BlockEditor({
           </div>
         )}
         {block.accessory?.type === "button" && (
-          <div className="space-y-2">
-            <label className="block text-sm text-slate-300">
-              Button style
-              <select
-                value={block.accessory.style}
-                onChange={(event) => update((current) => {
-                  if (current.type !== "section" || current.accessory?.type !== "button") return current;
-                  const style = event.target.value as ContainerButtonStyle;
-                  const label = current.accessory.label;
-                  if (style === "link") {
-                    return {
-                      ...current,
-                      accessory: {
-                        type: "button",
-                        style,
-                        label,
-                        url: current.accessory.style === "link" ? current.accessory.url : "",
-                      },
-                    };
-                  }
-                  return {
-                    ...current,
-                    accessory: {
-                      type: "button",
-                      style,
-                      label,
-                      customId:
-                        current.accessory.style === "link"
-                          ? `container-${current.id}`
-                          : current.accessory.customId,
-                    },
-                  };
-                })}
-                className={fieldClass}
-              >
-                <option value="primary">Primary</option>
-                <option value="secondary">Secondary</option>
-                <option value="success">Success</option>
-                <option value="danger">Danger</option>
-                <option value="link">Link</option>
-              </select>
-            </label>
+          <div className="grid gap-2 sm:grid-cols-2">
             <input value={block.accessory.label} maxLength={80} onChange={(event) => update((current) => current.type === "section" && current.accessory?.type === "button" ? { ...current, accessory: { ...current.accessory, label: event.target.value } } : current)} placeholder="Button label" className={fieldClass} />
-            {block.accessory.style === "link" ? (
-              <input type="url" value={block.accessory.url} onChange={(event) => update((current) => current.type === "section" && current.accessory?.type === "button" && current.accessory.style === "link" ? { ...current, accessory: { ...current.accessory, url: event.target.value } } : current)} placeholder="https://example.com" className={fieldClass} />
-            ) : (
-              <label className="block text-sm text-slate-300">
-                Custom ID
-                <input value={block.accessory.customId} maxLength={100} onChange={(event) => update((current) => current.type === "section" && current.accessory?.type === "button" && current.accessory.style !== "link" ? { ...current, accessory: { ...current.accessory, customId: event.target.value } } : current)} placeholder="container-action" className={fieldClass} />
-                <span className="mt-1 block text-xs text-slate-400">Configure a bot interaction handler for this ID.</span>
-              </label>
-            )}
+            <input type="url" value={block.accessory.url} onChange={(event) => update((current) => current.type === "section" && current.accessory?.type === "button" ? { ...current, accessory: { ...current.accessory, url: event.target.value } } : current)} placeholder="https://example.com" className={fieldClass} />
           </div>
         )}
       </div>
@@ -572,7 +501,7 @@ function ContainerPreview({ form }: { form: FormState }) {
                           {block.texts.map((text, index) => <p key={index} className="whitespace-pre-wrap break-words text-sm">{text || <span className="text-[#949ba4]">Section text</span>}</p>)}
                         </div>
                         {block.accessory?.type === "thumbnail" && isWebUrl(block.accessory.url) && <img src={block.accessory.url} alt={block.accessory.description ?? ""} className={`h-16 w-16 shrink-0 rounded object-cover ${block.accessory.spoiler ? "blur-md hover:blur-none" : ""}`} />}
-                        {block.accessory?.type === "button" && <span className={`shrink-0 rounded px-3 py-2 text-xs font-semibold text-white ${buttonPreviewClass(block.accessory.style)}`}>{block.accessory.label || "Button"}</span>}
+                        {block.accessory?.type === "button" && <span className="shrink-0 rounded bg-[#4e5058] px-3 py-2 text-xs font-semibold text-white">{block.accessory.label || "Link"}</span>}
                       </div>
                     );
                   }

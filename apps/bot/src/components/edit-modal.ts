@@ -1,16 +1,8 @@
 import { commandModule, CommandType } from "@sern/handler";
 import { MessageFlags } from "discord.js";
 import { randomUUID } from "node:crypto";
-import type { ContainerBlock, ContainerButtonStyle } from "@gatekeeper/types";
+import type { ContainerBlock } from "@gatekeeper/types";
 import { buildEditorPayload } from "#utils";
-
-const containerButtonStyles: readonly ContainerButtonStyle[] = [
-    "primary",
-    "secondary",
-    "success",
-    "danger",
-    "link",
-];
 
 function isValidHttpUrl(value: string): boolean {
     try {
@@ -19,10 +11,6 @@ function isValidHttpUrl(value: string): boolean {
     } catch {
         return false;
     }
-}
-
-function isContainerButtonStyle(value: string): value is ContainerButtonStyle {
-    return containerButtonStyles.includes(value as ContainerButtonStyle);
 }
 
 export default commandModule({
@@ -60,52 +48,12 @@ export default commandModule({
                 const accessoryUrl = ctx.fields.getTextInputValue("accessoryUrl").trim();
                 const buttonLabel = ctx.fields.getTextInputValue("buttonLabel").trim();
                 const altText = ctx.fields.getTextInputValue("altText").trim();
-                const buttonStyleValue = ctx.fields.getTextInputValue("buttonStyle").trim().toLowerCase() || "link";
-                let accessory: Extract<ContainerBlock, { type: "section" }>["accessory"];
 
-                if (!buttonLabel) {
-                    if (!isValidHttpUrl(accessoryUrl)) {
-                        return ctx.reply({
-                            content: "❌ Please enter a valid `http://` or `https://` URL for the thumbnail.",
-                            flags: MessageFlags.Ephemeral,
-                        });
-                    }
-                    accessory = {
-                        type: "thumbnail",
-                        url: accessoryUrl,
-                        ...(altText ? { description: altText } : {}),
-                    };
-                } else if (!isContainerButtonStyle(buttonStyleValue)) {
+                if (!isValidHttpUrl(accessoryUrl)) {
                     return ctx.reply({
-                        content: "❌ Choose one of these button styles: primary, secondary, success, danger, or link.",
+                        content: "❌ Please enter a valid `http://` or `https://` URL for the section accessory.",
                         flags: MessageFlags.Ephemeral,
                     });
-                } else if (buttonStyleValue === "link") {
-                    if (!isValidHttpUrl(accessoryUrl)) {
-                        return ctx.reply({
-                            content: "❌ Enter a valid `http://` or `https://` URL for a link button.",
-                            flags: MessageFlags.Ephemeral,
-                        });
-                    }
-                    accessory = {
-                        type: "button",
-                        style: buttonStyleValue,
-                        label: buttonLabel,
-                        url: accessoryUrl,
-                    };
-                } else {
-                    if (!accessoryUrl || accessoryUrl.length > 100) {
-                        return ctx.reply({
-                            content: "❌ Enter a custom ID between 1 and 100 characters for this button.",
-                            flags: MessageFlags.Ephemeral,
-                        });
-                    }
-                    accessory = {
-                        type: "button",
-                        style: buttonStyleValue,
-                        label: buttonLabel,
-                        customId: accessoryUrl,
-                    };
                 }
 
                 upsertBlock(
@@ -114,7 +62,18 @@ export default commandModule({
                         id: randomUUID().slice(0, 8),
                         type: "section",
                         texts,
-                        accessory,
+                        accessory: buttonLabel
+                            ? {
+                                  type: "button",
+                                  style: "link",
+                                  label: buttonLabel,
+                                  url: accessoryUrl,
+                              }
+                            : {
+                                  type: "thumbnail",
+                                  url: accessoryUrl,
+                                  ...(altText ? { description: altText } : {}),
+                              },
                     },
                     editBlockId
                 );
