@@ -599,6 +599,15 @@ export function GuildManagement() {
                             ))}
                         </section>}
 
+                        {!activeSystem && <section className="mt-4">
+                            <Link to={`/dashboard/guilds/${guildId}/containers`} className="group block rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:border-discord-blurple/60 hover:bg-white/[0.08]">
+                                <span className="text-xs font-semibold uppercase tracking-[0.2em] text-discord-blurple">Message builder</span>
+                                <span className="mt-3 block text-lg font-semibold text-white">Container Creator</span>
+                                <span className="mt-2 block text-sm leading-6 text-slate-400">Build reusable Discord containers from text, sections, galleries, and separators with a live preview.</span>
+                                <span className="mt-5 block text-sm font-semibold text-slate-300 transition group-hover:text-white">Open creator <span aria-hidden="true">→</span></span>
+                            </Link>
+                        </section>}
+
                         {activeSystem && activeSystem !== "reactionRoles" && activeSystem !== "stickies" && activeSystem !== "youtubeUploads" && <section className="mt-8 grid gap-5 md:grid-cols-2">
                             {channelFields.filter((field) => systemGroups[activeSystem].fields.includes(field.key)).map((field) => (
                                 <label key={field.key} className="rounded-2xl border border-white/10 bg-white/5 p-5">

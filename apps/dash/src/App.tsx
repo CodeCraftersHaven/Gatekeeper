@@ -59,6 +59,14 @@ export function App() {
             </ProtectedRoute>
           }
         />
+        <Route
+          path="/dashboard/guilds/:guildId/containers/:id"
+          element={
+            <ProtectedRoute>
+              <ContainerCreator />
+            </ProtectedRoute>
+          }
+        />
         <Route path="*" element={<NotFound />} />
           </Routes>
         </main>

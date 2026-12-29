@@ -1,551 +1,510 @@
-import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { Trash2, Eye, EyeOff, ChevronUp, ChevronDown } from 'lucide-react';
-import { createContainer, getContainers, updateContainer, ContainerContent } from '../lib/api';
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import {
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import type { ContainerBlock, ContainerContent } from "@gatekeeper/types";
+import { ApiError, createContainer, getContainers, updateContainer } from "../lib/api";
+import { GuildNavigationMenu } from "../components/GuildNavigationMenu";
+import { Navbar } from "../components/Navbar";
+import { Spinner } from "../components/Spinner";
 
-type ComponentType = 'text' | 'section' | 'separator' | 'gallery';
-
-interface TextComponent {
-  type: 'text';
-  id: string;
-  content: string;
-}
-
-interface SectionComponent {
-  type: 'section';
-  id: string;
-  title: string;
-  description: string;
-  thumbnail?: string;
-}
-
-interface SeparatorComponent {
-  type: 'separator';
-  id: string;
-}
-
-interface GalleryComponent {
-  type: 'gallery';
-  id: string;
-  images: string[];
-}
-
-type Component = TextComponent | SectionComponent | SeparatorComponent | GalleryComponent;
+type BlockType = ContainerBlock["type"];
 
 interface FormState {
-  title: string;
-  description: string;
-  color?: string;
-  components: any[];
+  name: string;
+  color: string;
+  blocks: ContainerBlock[];
 }
 
-export default function ContainerCreator() {
-  const { guildId: rawGuildId, id } = useParams<{ guildId?: string; id?: string }>();
-  const guildId = rawGuildId!;
-  const navigate = useNavigate();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [showPreview, setShowPreview] = useState(true);
-  
-  const [form, setForm] = useState<FormState>({
-    title: '',
-    description: '',
-    color: '#000000',
-    components: [],
-  });
+const emptyForm = (): FormState => ({ name: "", color: "#5865f2", blocks: [] });
 
-  if (!guildId) {
-    return <div className="text-red-500 p-4">Guild ID required</div>;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isContainerBlock(value: unknown): value is ContainerBlock {
+  if (!isRecord(value) || typeof value.id !== "string" || typeof value.type !== "string") {
+    return false;
   }
+
+  if (value.type === "text") {
+    return typeof value.content === "string";
+  }
+  if (value.type === "separator") {
+    return typeof value.divider === "boolean" && (value.spacing === "small" || value.spacing === "large");
+  }
+  if (value.type === "section") {
+    const accessory = value.accessory;
+    const validAccessory =
+      accessory === undefined ||
+      (isRecord(accessory) &&
+        ((accessory.type === "thumbnail" &&
+          typeof accessory.url === "string" &&
+          (accessory.description === undefined || typeof accessory.description === "string") &&
+          (accessory.spoiler === undefined || typeof accessory.spoiler === "boolean")) ||
+          (accessory.type === "button" &&
+            typeof accessory.label === "string" &&
+            typeof accessory.url === "string" &&
+            accessory.style === "link")));
+    return Array.isArray(value.texts) && value.texts.every((text) => typeof text === "string") && validAccessory;
+  }
+  if (value.type === "gallery") {
+    return Array.isArray(value.items) && value.items.every((item) =>
+      isRecord(item) &&
+      typeof item.url === "string" &&
+      (item.description === undefined || typeof item.description === "string") &&
+      (item.spoiler === undefined || typeof item.spoiler === "boolean")
+    );
+  }
+  return false;
+}
+
+function legacyBlocks(components: unknown[]): ContainerBlock[] {
+  const blocks: ContainerBlock[] = [];
+  components.forEach((component, index) => {
+    if (!isRecord(component) || typeof component.type !== "string") return;
+    const id = typeof component.id === "string" ? component.id : `legacy-${index}`;
+
+    if (component.type === "text" && typeof component.content === "string") {
+      blocks.push({ id, type: "text", content: component.content });
+      return;
+    }
+    if (component.type === "section") {
+      const texts = [component.title, component.description].filter(
+        (text): text is string => typeof text === "string" && text.length > 0
+      );
+      const accessory =
+        typeof component.thumbnail === "string" && component.thumbnail
+          ? { type: "thumbnail" as const, url: component.thumbnail }
+          : undefined;
+      blocks.push({ id, type: "section", texts: texts.length ? texts : [""], ...(accessory && { accessory }) });
+      return;
+    }
+    if (component.type === "separator") {
+      blocks.push({ id, type: "separator", divider: true, spacing: "small" });
+      return;
+    }
+    if (component.type === "gallery" && Array.isArray(component.images)) {
+      const items = component.images
+        .filter((url): url is string => typeof url === "string")
+        .map((url) => ({ url }));
+      blocks.push({ id, type: "gallery", items });
+    }
+  });
+  return blocks;
+}
+
+function readSavedContent(value: ContainerContent | string): { color: string; blocks: ContainerBlock[] } {
+  const parsed: unknown = typeof value === "string" ? JSON.parse(value) : value;
+  if (!isRecord(parsed)) return { color: "#5865f2", blocks: [] };
+
+  const blocks = Array.isArray(parsed.blocks)
+    ? parsed.blocks.filter(isContainerBlock)
+    : Array.isArray(parsed.components)
+      ? legacyBlocks(parsed.components)
+      : [];
+  const color =
+    typeof parsed.color === "string" && /^#[\da-f]{6}$/i.test(parsed.color)
+      ? parsed.color
+      : "#5865f2";
+
+  return { color, blocks };
+}
+
+function newBlock(type: BlockType): ContainerBlock {
+  const id = crypto.randomUUID();
+  switch (type) {
+    case "text":
+      return { id, type, content: "" };
+    case "section":
+      return { id, type, texts: [""] };
+    case "separator":
+      return { id, type, divider: true, spacing: "small" };
+    case "gallery":
+      return { id, type, items: [] };
+  }
+}
+
+function isWebUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+const fieldClass =
+  "mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white outline-none transition focus:border-discord-blurple";
+
+export default function ContainerCreator() {
+  const { guildId, id } = useParams<{ guildId: string; id: string }>();
+  const navigate = useNavigate();
+  const [form, setForm] = useState<FormState>(emptyForm);
+  const [loading, setLoading] = useState(Boolean(id));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [showPreview, setShowPreview] = useState(true);
 
   useEffect(() => {
-    if (id) {
-      loadContainer();
-    }
-  }, [id]);
-
-  async function loadContainer() {
-    try {
-      setLoading(true);
-      const containers = await getContainers(guildId);
-      const container = containers.find(c => c.id === id);
-      if (container) {
-        const content = typeof container.content === 'string' 
-          ? JSON.parse(container.content) 
-          : container.content;
-        
-        setForm({
-          title: content.title || '',
-          description: content.description || '',
-          color: content.color || '#000000',
-          components: content.components || [],
-        });
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load container');
-    } finally {
+    if (!guildId || !id) {
       setLoading(false);
+      setForm(emptyForm());
+      return;
     }
+
+    let cancelled = false;
+    setLoading(true);
+    getContainers(guildId)
+      .then((containers) => {
+        const container = containers.find((item) => item.id === id);
+        if (!container) throw new Error("That saved container could not be found.");
+        const content = readSavedContent(container.content);
+        if (!cancelled) {
+          setForm({ name: container.name, ...content });
+          setError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Failed to load container.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [guildId, id]);
+
+  function updateBlock(blockId: string, update: (block: ContainerBlock) => ContainerBlock) {
+    setForm((current) => ({
+      ...current,
+      blocks: current.blocks.map((block) => (block.id === blockId ? update(block) : block)),
+    }));
   }
 
-  async function handleSave() {
+  function moveBlock(index: number, direction: -1 | 1) {
+    const destination = index + direction;
+    if (destination < 0 || destination >= form.blocks.length) return;
+    setForm((current) => {
+      const blocks = [...current.blocks];
+      [blocks[index], blocks[destination]] = [blocks[destination], blocks[index]];
+      return { ...current, blocks };
+    });
+  }
+
+  async function save() {
+    if (!guildId || !form.name.trim()) {
+      setError("Enter a name for this container.");
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const content: ContainerContent = { color: form.color, blocks: form.blocks };
     try {
-      setLoading(true);
-      setError(null);
-
-      const container: ContainerContent = {
-        title: form.title,
-        description: form.description,
-        color: form.color,
-        components: form.components,
-      };
-
       if (id) {
-        await updateContainer(guildId, id, { content: container });
+        await updateContainer(guildId, id, { name: form.name.trim(), content });
+        setNotice("Container template updated.");
       } else {
-        await createContainer(guildId, { name: form.title, content: container });
+        const created = await createContainer(guildId, { name: form.name.trim(), content });
+        setNotice("Container template saved.");
+        navigate(`/dashboard/guilds/${guildId}/containers/${created.id}`, { replace: true });
       }
-
-      navigate(`/guilds/${guildId}/containers`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save container');
+      setError(err instanceof ApiError ? err.message : "Failed to save container.");
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   }
 
-  function addComponent(type: ComponentType) {
-    const newId = `${type}-${Date.now()}`;
-    let component: Component;
-
-    if (type === 'text') {
-      component = { type: 'text', id: newId, content: '' } as TextComponent;
-    } else if (type === 'section') {
-      component = { type: 'section', id: newId, title: '', description: '' } as SectionComponent;
-    } else if (type === 'separator') {
-      component = { type: 'separator', id: newId } as SeparatorComponent;
-    } else {
-      component = { type: 'gallery', id: newId, images: [] } as GalleryComponent;
-    }
-
-    setForm(prev => ({
-      ...prev,
-      components: [...prev.components, component],
-    }));
-  }
-
-  function updateComponent(id: string, updates: Partial<Component>) {
-    setForm(prev => ({
-      ...prev,
-      components: prev.components.map(c => 
-        c.id === id ? { ...c, ...updates } : c
-      ),
-    }));
-  }
-
-  function removeComponent(id: string) {
-    setForm(prev => ({
-      ...prev,
-      components: prev.components.filter(c => c.id !== id),
-    }));
-  }
-
-  function moveComponent(index: number, direction: 'up' | 'down') {
-    const newIndex = direction === 'up' ? index - 1 : index + 1;
-    if (newIndex < 0 || newIndex >= form.components.length) return;
-
-    const components = [...form.components];
-    [components[index], components[newIndex]] = [components[newIndex], components[index]];
-    setForm(prev => ({ ...prev, components }));
-  }
-
-  function addGalleryImage(componentId: string) {
-    setForm(prev => ({
-      ...prev,
-      components: prev.components.map(c => {
-        if (c.id === componentId && c.type === 'gallery') {
-          return { ...c, images: [...c.images, ''] };
-        }
-        return c;
-      }),
-    }));
-  }
-
-  function updateGalleryImage(componentId: string, imageIndex: number, url: string) {
-    setForm(prev => ({
-      ...prev,
-      components: prev.components.map(c => {
-        if (c.id === componentId && c.type === 'gallery') {
-          const images = [...c.images];
-          images[imageIndex] = url;
-          return { ...c, images };
-        }
-        return c;
-      }),
-    }));
-  }
-
-  function removeGalleryImage(componentId: string, imageIndex: number) {
-    setForm(prev => ({
-      ...prev,
-      components: prev.components.map((c: any) => {
-        if (c.id === componentId && c.type === 'gallery') {
-          return { ...c, images: c.images.filter((_: any, i: number) => i !== imageIndex) };
-        }
-        return c;
-      }),
-    }));
+  if (!guildId) {
+    return <div className="p-8 text-red-300">A server ID is required to use the Container Creator.</div>;
   }
 
   return (
-    <div className="min-h-screen bg-gray-900 text-white p-6">
-      <div className="max-w-7xl mx-auto">
-        <div className="flex items-center justify-between mb-6">
-          <h1 className="text-3xl font-bold">Container Creator</h1>
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_#1a1d29,_#0b0d12)]">
+      <Navbar />
+      <main className="mx-auto max-w-7xl px-6 py-10">
+        <GuildNavigationMenu guildId={guildId} showSystemsLink />
+        <header className="mt-8 flex flex-col justify-between gap-5 border-b border-white/10 pb-8 sm:flex-row sm:items-end">
+          <div>
+            <span className="text-xs font-semibold uppercase tracking-[0.25em] text-discord-green">Message builder</span>
+            <h1 className="mt-3 text-3xl font-semibold text-white">Container Creator</h1>
+            <p className="mt-2 max-w-2xl text-slate-400">
+              Compose Discord Container V2 blocks and see the preview update as you edit. Save your work as a reusable template.
+            </p>
+          </div>
           <button
-            onClick={() => setShowPreview(!showPreview)}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 rounded-lg hover:bg-blue-700"
+            type="button"
+            onClick={() => setShowPreview((current) => !current)}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-white/10"
           >
-            {showPreview ? <EyeOff size={20} /> : <Eye size={20} />}
-            {showPreview ? 'Hide' : 'Show'} Preview
+            {showPreview ? <EyeOff size={17} /> : <Eye size={17} />}
+            {showPreview ? "Hide preview" : "Show preview"}
           </button>
-        </div>
+        </header>
 
-        {error && (
-          <div className="mb-4 p-4 bg-red-900 border border-red-700 rounded-lg">
-            {error}
+        {error && <div role="alert" className="mt-6 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-300">{error}</div>}
+        {notice && <div role="status" className="mt-6 rounded-xl border border-emerald-400/20 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-200">{notice}</div>}
+
+        {loading ? (
+          <div className="flex items-center gap-3 py-20 text-slate-400"><Spinner /> Loading container…</div>
+        ) : (
+          <div className={`mt-8 grid items-start gap-6 ${showPreview ? "lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.85fr)]" : "grid-cols-1"}`}>
+            <section className="space-y-5">
+              <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+                <h2 className="font-semibold text-white">Container details</h2>
+                <label className="mt-4 block text-sm text-slate-300">
+                  Name
+                  <input
+                    value={form.name}
+                    onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
+                    maxLength={30}
+                    placeholder="Welcome message"
+                    className={fieldClass}
+                  />
+                </label>
+                <label className="mt-4 flex items-center gap-3 text-sm text-slate-300">
+                  Accent color
+                  <input
+                    aria-label="Accent color"
+                    type="color"
+                    value={form.color}
+                    onChange={(event) => setForm((current) => ({ ...current, color: event.target.value }))}
+                    className="h-9 w-12 cursor-pointer rounded border border-white/15 bg-transparent"
+                  />
+                  <span className="font-mono text-xs text-slate-400">{form.color}</span>
+                </label>
+              </div>
+
+              <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-semibold text-white">Components <span className="text-slate-400">({form.blocks.length})</span></h2>
+                    <p className="mt-1 text-xs text-slate-400">Add and reorder the blocks shown in your Discord message.</p>
+                  </div>
+                </div>
+                <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {(["text", "section", "gallery", "separator"] as const).map((type) => (
+                    <button
+                      type="button"
+                      key={type}
+                      disabled={form.blocks.length >= 25}
+                      onClick={() => setForm((current) => ({ ...current, blocks: [...current.blocks, newBlock(type)] }))}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm font-medium capitalize text-slate-200 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Plus size={15} /> {type}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-4 space-y-3">
+                  {form.blocks.map((block, index) => (
+                    <article key={block.id} className="rounded-xl border border-white/10 bg-[#121722]/80 p-4">
+                      <div className="mb-3 flex items-center justify-between">
+                        <h3 className="text-sm font-semibold capitalize text-white">{index + 1}. {block.type}</h3>
+                        <div className="flex items-center gap-1">
+                          <button type="button" aria-label="Move component up" onClick={() => moveBlock(index, -1)} disabled={index === 0} className="rounded p-1.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-30"><ChevronUp size={16} /></button>
+                          <button type="button" aria-label="Move component down" onClick={() => moveBlock(index, 1)} disabled={index === form.blocks.length - 1} className="rounded p-1.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-30"><ChevronDown size={16} /></button>
+                          <button type="button" aria-label="Remove component" onClick={() => setForm((current) => ({ ...current, blocks: current.blocks.filter((item) => item.id !== block.id) }))} className="rounded p-1.5 text-red-300 hover:bg-red-400/10"><Trash2 size={16} /></button>
+                        </div>
+                      </div>
+                      <BlockEditor block={block} update={(edit) => updateBlock(block.id, edit)} />
+                    </article>
+                  ))}
+                  {form.blocks.length === 0 && <p className="rounded-lg border border-dashed border-white/15 px-4 py-8 text-center text-sm text-slate-400">No components yet. Add a block to start building your container.</p>}
+                </div>
+              </div>
+
+              <div className="flex flex-col-reverse gap-3 sm:flex-row">
+                <button type="button" onClick={() => navigate(`/dashboard/guilds/${guildId}`)} className="rounded-lg border border-white/15 px-5 py-3 text-sm font-semibold text-slate-200 transition hover:bg-white/5">Cancel</button>
+                <button type="button" onClick={() => void save()} disabled={saving || !form.name.trim()} className="flex-1 rounded-lg bg-discord-green px-5 py-3 text-sm font-semibold text-white transition hover:bg-discord-green/90 disabled:cursor-not-allowed disabled:opacity-60">
+                  {saving ? "Saving…" : id ? "Update template" : "Save template"}
+                </button>
+              </div>
+            </section>
+
+            {showPreview && (
+              <aside className="rounded-2xl border border-white/10 bg-white/5 p-5 lg:sticky lg:top-6">
+                <h2 className="font-semibold text-white">Live preview</h2>
+                <p className="mt-1 text-xs text-slate-400">Approximate Discord message appearance</p>
+                <ContainerPreview form={form} />
+              </aside>
+            )}
           </div>
         )}
+      </main>
+    </div>
+  );
+}
 
-        <div className={`grid gap-6 ${showPreview ? 'grid-cols-2' : 'grid-cols-1'}`}>
-          {/* Editor Panel */}
-          <div className="space-y-6">
-            {/* Basic Info */}
-            <div className="bg-gray-800 rounded-lg p-6">
-              <h2 className="text-xl font-bold mb-4">Container Info</h2>
-              
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium mb-2">Title</label>
-                  <input
-                    type="text"
-                    maxLength={256}
-                    value={form.title}
-                    onChange={(e) => setForm(prev => ({ ...prev, title: e.target.value }))}
-                    className="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:border-blue-500"
-                    placeholder="Container title"
-                  />
-                </div>
+function BlockEditor({
+  block,
+  update,
+}: {
+  block: ContainerBlock;
+  update: (edit: (block: ContainerBlock) => ContainerBlock) => void;
+}) {
+  if (block.type === "text") {
+    return (
+      <textarea
+        value={block.content}
+        onChange={(event) => update((current) => current.type === "text" ? { ...current, content: event.target.value } : current)}
+        maxLength={4000}
+        rows={3}
+        placeholder="Write text or markdown…"
+        className={fieldClass}
+      />
+    );
+  }
 
-                <div>
-                  <label className="block text-sm font-medium mb-2">Description</label>
-                  <textarea
-                    maxLength={2048}
-                    value={form.description}
-                    onChange={(e) => setForm(prev => ({ ...prev, description: e.target.value }))}
-                    className="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:border-blue-500 resize-none"
-                    rows={3}
-                    placeholder="Container description"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium mb-2">Accent Color</label>
-                  <div className="flex gap-2">
-                    <input
-                      type="color"
-                      value={form.color}
-                      onChange={(e) => setForm(prev => ({ ...prev, color: e.target.value }))}
-                      className="w-12 h-10 border border-gray-600 rounded cursor-pointer"
-                    />
-                    <input
-                      type="text"
-                      value={form.color}
-                      onChange={(e) => setForm(prev => ({ ...prev, color: e.target.value }))}
-                      className="flex-1 px-3 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:border-blue-500 font-mono text-sm"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Components */}
-            <div className="bg-gray-800 rounded-lg p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-bold">Components ({form.components.length})</h2>
-              </div>
-
-              {/* Add Component Buttons */}
-              <div className="grid grid-cols-2 gap-2 mb-6">
-                <button
-                  onClick={() => addComponent('text')}
-                  className="px-3 py-2 bg-blue-600 rounded hover:bg-blue-700 text-sm font-medium"
-                >
-                  + Text
-                </button>
-                <button
-                  onClick={() => addComponent('section')}
-                  className="px-3 py-2 bg-blue-600 rounded hover:bg-blue-700 text-sm font-medium"
-                >
-                  + Section
-                </button>
-                <button
-                  onClick={() => addComponent('separator')}
-                  className="px-3 py-2 bg-blue-600 rounded hover:bg-blue-700 text-sm font-medium"
-                >
-                  + Separator
-                </button>
-                <button
-                  onClick={() => addComponent('gallery')}
-                  className="px-3 py-2 bg-blue-600 rounded hover:bg-blue-700 text-sm font-medium"
-                >
-                  + Gallery
-                </button>
-              </div>
-
-              {/* Components List */}
-              <div className="space-y-3 max-h-96 overflow-y-auto">
-                {form.components.map((comp, idx) => (
-                  <div key={comp.id} className="bg-gray-700 rounded-lg p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-semibold text-blue-400">
-                        {comp.type.charAt(0).toUpperCase() + comp.type.slice(1)}
-                      </span>
-                      <div className="flex gap-1">
-                        <button
-                          onClick={() => moveComponent(idx, 'up')}
-                          disabled={idx === 0}
-                          className="p-1 text-gray-400 hover:text-white disabled:opacity-50"
-                        >
-                          <ChevronUp size={16} />
-                        </button>
-                        <button
-                          onClick={() => moveComponent(idx, 'down')}
-                          disabled={idx === form.components.length - 1}
-                          className="p-1 text-gray-400 hover:text-white disabled:opacity-50"
-                        >
-                          <ChevronDown size={16} />
-                        </button>
-                        <button
-                          onClick={() => removeComponent(comp.id)}
-                          className="p-1 text-red-400 hover:bg-red-900 rounded"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Component-specific UI */}
-                    {comp.type === 'text' && (
-                      <textarea
-                        value={comp.content}
-                        onChange={(e) => updateComponent(comp.id, { content: e.target.value })}
-                        maxLength={2000}
-                        className="w-full px-3 py-2 bg-gray-600 border border-gray-500 rounded focus:outline-none focus:border-blue-500 text-sm resize-none"
-                        rows={3}
-                        placeholder="Text content..."
-                      />
-                    )}
-
-                    {comp.type === 'section' && (
-                      <div className="space-y-2">
-                        <input
-                          type="text"
-                          value={comp.title}
-                          onChange={(e) => updateComponent(comp.id, { title: e.target.value })}
-                          maxLength={256}
-                          className="w-full px-3 py-2 bg-gray-600 border border-gray-500 rounded focus:outline-none focus:border-blue-500 text-sm"
-                          placeholder="Section title"
-                        />
-                        <textarea
-                          value={comp.description}
-                          onChange={(e) => updateComponent(comp.id, { description: e.target.value })}
-                          maxLength={2000}
-                          className="w-full px-3 py-2 bg-gray-600 border border-gray-500 rounded focus:outline-none focus:border-blue-500 text-sm resize-none"
-                          rows={2}
-                          placeholder="Section description"
-                        />
-                        <input
-                          type="url"
-                          value={comp.thumbnail || ''}
-                          onChange={(e) => updateComponent(comp.id, { thumbnail: e.target.value })}
-                          className="w-full px-3 py-2 bg-gray-600 border border-gray-500 rounded focus:outline-none focus:border-blue-500 text-sm"
-                          placeholder="Thumbnail URL (optional)"
-                        />
-                      </div>
-                    )}
-
-                    {comp.type === 'gallery' && (
-                      <div className="space-y-2">
-                        {comp.images.map((url: string, imgIdx: number) => (
-                          <div key={imgIdx} className="flex gap-2">
-                            <input
-                              type="url"
-                              value={url}
-                              onChange={(e) => updateGalleryImage(comp.id, imgIdx, e.target.value)}
-                              className="flex-1 px-3 py-2 bg-gray-600 border border-gray-500 rounded focus:outline-none focus:border-blue-500 text-sm"
-                              placeholder="https://..."
-                            />
-                            <button
-                              onClick={() => removeGalleryImage(comp.id, imgIdx)}
-                              className="p-2 text-red-400 hover:bg-red-900 rounded"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        ))}
-                        <button
-                          onClick={() => addGalleryImage(comp.id)}
-                          className="w-full px-2 py-1 bg-gray-600 border border-gray-500 rounded hover:bg-gray-500 text-sm"
-                        >
-                          + Add Image
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
-                {form.components.length === 0 && (
-                  <p className="text-gray-400 text-sm italic py-4 text-center">
-                    No components yet. Click a button above to add one.
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Action Buttons */}
-            <div className="flex gap-4">
-              <button
-                onClick={handleSave}
-                disabled={loading || !form.title}
-                className="flex-1 px-6 py-3 bg-blue-600 rounded-lg font-bold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {loading ? 'Saving...' : id ? 'Update Container' : 'Create Container'}
-              </button>
-              <button
-                onClick={() => navigate(`/guilds/${guildId}/containers`)}
-                className="flex-1 px-6 py-3 bg-gray-700 rounded-lg font-bold hover:bg-gray-600"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-
-          {/* Preview Panel */}
-          {showPreview && (
-            <div className="bg-gray-800 rounded-lg p-6 h-fit sticky top-6">
-              <h2 className="text-xl font-bold mb-4">Live Preview</h2>
-              <ContainerPreview form={form} />
-            </div>
-          )}
-        </div>
+  if (block.type === "separator") {
+    return (
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="flex items-center gap-2 text-sm text-slate-300">
+          <input type="checkbox" checked={block.divider} onChange={(event) => update((current) => current.type === "separator" ? { ...current, divider: event.target.checked } : current)} className="accent-discord-blurple" />
+          Show divider line
+        </label>
+        <label className="text-sm text-slate-300">
+          Spacing
+          <select value={block.spacing} onChange={(event) => update((current) => current.type === "separator" ? { ...current, spacing: event.target.value as "small" | "large" } : current)} className={fieldClass}>
+            <option value="small">Small</option>
+            <option value="large">Large</option>
+          </select>
+        </label>
       </div>
+    );
+  }
+
+  if (block.type === "section") {
+    return (
+      <div className="space-y-3">
+        {block.texts.map((text, index) => (
+          <div key={index} className="flex gap-2">
+            <textarea
+              value={text}
+              onChange={(event) => update((current) => current.type === "section" ? { ...current, texts: current.texts.map((item, itemIndex) => itemIndex === index ? event.target.value : item) } : current)}
+              maxLength={4000}
+              rows={2}
+              placeholder={`Section text ${index + 1}`}
+              className={fieldClass}
+            />
+            {block.texts.length > 1 && <button type="button" aria-label="Remove section text" onClick={() => update((current) => current.type === "section" ? { ...current, texts: current.texts.filter((_, itemIndex) => itemIndex !== index) } : current)} className="mt-2 self-start rounded p-2 text-red-300 hover:bg-red-400/10"><Trash2 size={16} /></button>}
+          </div>
+        ))}
+        {block.texts.length < 3 && <button type="button" onClick={() => update((current) => current.type === "section" ? { ...current, texts: [...current.texts, ""] } : current)} className="text-sm font-semibold text-discord-green">+ Add section text</button>}
+        <label className="block text-sm text-slate-300">
+          Accessory
+          <select
+            value={block.accessory?.type ?? "none"}
+            onChange={(event) => update((current) => {
+              if (current.type !== "section") return current;
+              if (event.target.value === "none") {
+                const { accessory: _accessory, ...section } = current;
+                return section;
+              }
+              if (event.target.value === "thumbnail") {
+                return { ...current, accessory: current.accessory?.type === "thumbnail" ? current.accessory : { type: "thumbnail", url: "" } };
+              }
+              return { ...current, accessory: current.accessory?.type === "button" ? current.accessory : { type: "button", label: "Open link", url: "", style: "link" } };
+            })}
+            className={fieldClass}
+          >
+            <option value="none">None</option>
+            <option value="thumbnail">Thumbnail</option>
+            <option value="button">Link button</option>
+          </select>
+        </label>
+        {block.accessory?.type === "thumbnail" && (
+          <div className="space-y-2">
+            <input type="url" value={block.accessory.url} onChange={(event) => update((current) => current.type === "section" && current.accessory?.type === "thumbnail" ? { ...current, accessory: { ...current.accessory, url: event.target.value } } : current)} placeholder="Thumbnail image URL" className={fieldClass} />
+            <input value={block.accessory.description ?? ""} onChange={(event) => update((current) => current.type === "section" && current.accessory?.type === "thumbnail" ? { ...current, accessory: { ...current.accessory, description: event.target.value } } : current)} placeholder="Image description (optional)" className={fieldClass} />
+            <label className="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" checked={block.accessory.spoiler ?? false} onChange={(event) => update((current) => current.type === "section" && current.accessory?.type === "thumbnail" ? { ...current, accessory: { ...current.accessory, spoiler: event.target.checked } } : current)} className="accent-discord-blurple" />Mark as spoiler</label>
+          </div>
+        )}
+        {block.accessory?.type === "button" && (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <input value={block.accessory.label} maxLength={80} onChange={(event) => update((current) => current.type === "section" && current.accessory?.type === "button" ? { ...current, accessory: { ...current.accessory, label: event.target.value } } : current)} placeholder="Button label" className={fieldClass} />
+            <input type="url" value={block.accessory.url} onChange={(event) => update((current) => current.type === "section" && current.accessory?.type === "button" ? { ...current, accessory: { ...current.accessory, url: event.target.value } } : current)} placeholder="https://example.com" className={fieldClass} />
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {block.items.map((item, index) => (
+        <div key={index} className="rounded-lg border border-white/10 p-3">
+          <div className="flex gap-2">
+            <input type="url" value={item.url} onChange={(event) => update((current) => current.type === "gallery" ? { ...current, items: current.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, url: event.target.value } : entry) } : current)} placeholder="Image URL" className={fieldClass} />
+            <button type="button" aria-label="Remove gallery image" onClick={() => update((current) => current.type === "gallery" ? { ...current, items: current.items.filter((_, itemIndex) => itemIndex !== index) } : current)} className="mt-2 self-start rounded p-2 text-red-300 hover:bg-red-400/10"><Trash2 size={16} /></button>
+          </div>
+          <input value={item.description ?? ""} onChange={(event) => update((current) => current.type === "gallery" ? { ...current, items: current.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, description: event.target.value } : entry) } : current)} placeholder="Image description (optional)" className={fieldClass} />
+          <label className="mt-2 flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" checked={item.spoiler ?? false} onChange={(event) => update((current) => current.type === "gallery" ? { ...current, items: current.items.map((entry, itemIndex) => itemIndex === index ? { ...entry, spoiler: event.target.checked } : entry) } : current)} className="accent-discord-blurple" />Mark as spoiler</label>
+        </div>
+      ))}
+      {block.items.length < 10 && <button type="button" onClick={() => update((current) => current.type === "gallery" ? { ...current, items: [...current.items, { url: "" }] } : current)} className="text-sm font-semibold text-discord-green">+ Add gallery image</button>}
     </div>
   );
 }
 
 function ContainerPreview({ form }: { form: FormState }) {
   return (
-    <div className="space-y-4">
-      {/* Container Card */}
-      <div
-        className="rounded-lg overflow-hidden border-2 border-gray-600"
-        style={{ borderLeftColor: form.color, borderLeftWidth: '4px' }}
-      >
-        <div className="bg-gray-700 p-4 space-y-3">
-          {/* Title */}
-          {form.title && (
-            <h3 className="text-lg font-bold text-white">
-              {form.title}
-            </h3>
-          )}
-
-          {/* Description */}
-          {form.description && (
-            <p className="text-sm text-gray-300">
-              {form.description}
-            </p>
-          )}
-
-          {/* Components */}
-          {form.components.length > 0 && (
-            <div className="space-y-3 mt-4 pt-3 border-t border-gray-600">
-              {form.components.map((comp) => (
-                <div key={comp.id}>
-                  {comp.type === 'text' && (
-                    <div className="text-sm text-gray-200 whitespace-pre-wrap break-words">
-                      {comp.content}
-                    </div>
-                  )}
-
-                  {comp.type === 'section' && (
-                    <div className="bg-gray-600 rounded p-3">
-                      {comp.thumbnail && (
-                        <img
-                          src={comp.thumbnail}
-                          alt="Thumbnail"
-                          className="w-full h-24 object-cover rounded mb-2"
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).style.display = 'none';
-                          }}
-                        />
-                      )}
-                      {comp.title && (
-                        <h4 className="font-semibold text-white text-sm">{comp.title}</h4>
-                      )}
-                      {comp.description && (
-                        <p className="text-xs text-gray-300 mt-1">{comp.description}</p>
-                      )}
-                    </div>
-                  )}
-
-                  {comp.type === 'separator' && (
-                    <div className="h-px bg-gray-600 my-2" />
-                  )}
-
-                  {comp.type === 'gallery' && comp.images.length > 0 && (
-                    <div>
-                      <p className="text-xs text-gray-400 mb-2">
-                        Gallery ({comp.images.length} images)
-                      </p>
-                      <div className="grid grid-cols-3 gap-2">
-                        {comp.images.slice(0, 6).map((url: string, idx: number) => (
-                          <div key={idx} className="rounded overflow-hidden bg-gray-600 aspect-square">
-                            <img
-                              src={url}
-                              alt={`Gallery ${idx + 1}`}
-                              className="w-full h-full object-cover"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).style.display = 'none';
-                              }}
-                            />
-                          </div>
-                        ))}
+    <div className="mt-5 overflow-hidden rounded-xl border border-[#1e1f22] bg-[#313338] text-[#dbdee1] shadow-xl">
+      <div className="flex items-center gap-2 border-b border-[#1e1f22] bg-[#2b2d31] px-4 py-3">
+        <span className="grid h-8 w-8 place-items-center rounded-full bg-[#5865f2] text-sm font-bold text-white">G</span>
+        <span className="font-semibold text-white">Gatekeeper</span>
+        <span className="rounded bg-[#5865f2] px-1 py-0.5 text-[0.65rem] font-semibold text-white">BOT</span>
+        <span className="text-xs text-[#949ba4]">Today at 12:00 PM</span>
+      </div>
+      <div className="p-4">
+        <div className="overflow-hidden rounded border border-[#1e1f22] bg-[#2b2d31]" style={{ borderLeft: `4px solid ${form.color}` }}>
+          {form.blocks.length === 0 ? (
+            <p className="p-4 text-sm text-[#949ba4]">Your container preview will appear here as you add components.</p>
+          ) : (
+            <div className="space-y-1 p-4">
+              {form.blocks.map((block) => {
+                if (block.type === "text") {
+                  return <div key={block.id} className="whitespace-pre-wrap break-words text-sm text-[#dbdee1]">{block.content || <span className="text-[#949ba4]">Text display</span>}</div>;
+                }
+                if (block.type === "separator") {
+                  return <div key={block.id} className={block.divider ? "my-2 border-t border-white/15" : block.spacing === "large" ? "h-5" : "h-2"} />;
+                }
+                if (block.type === "section") {
+                  return (
+                    <div key={block.id} className="flex items-center justify-between gap-4 py-1">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        {block.texts.map((text, index) => <p key={index} className="whitespace-pre-wrap break-words text-sm">{text || <span className="text-[#949ba4]">Section text</span>}</p>)}
                       </div>
-                      {comp.images.length > 6 && (
-                        <p className="text-xs text-gray-400 mt-2">
-                          +{comp.images.length - 6} more images
-                        </p>
-                      )}
+                      {block.accessory?.type === "thumbnail" && isWebUrl(block.accessory.url) && <img src={block.accessory.url} alt={block.accessory.description ?? ""} className={`h-16 w-16 shrink-0 rounded object-cover ${block.accessory.spoiler ? "blur-md hover:blur-none" : ""}`} />}
+                      {block.accessory?.type === "button" && <span className="shrink-0 rounded bg-[#4e5058] px-3 py-2 text-xs font-semibold text-white">{block.accessory.label || "Link"}</span>}
                     </div>
-                  )}
-                </div>
-              ))}
+                  );
+                }
+                const images = block.items.filter((item) => isWebUrl(item.url)).slice(0, 10);
+                return (
+                  <div key={block.id} className="grid grid-cols-2 gap-2 py-1 sm:grid-cols-3">
+                    {images.map((item, index) => <img key={`${block.id}-${index}`} src={item.url} alt={item.description ?? ""} className={`max-h-48 min-h-24 w-full rounded object-cover ${item.spoiler ? "blur-md hover:blur-none" : ""}`} />)}
+                    {images.length === 0 && <span className="col-span-full text-xs text-[#949ba4]">Gallery images appear here as you add valid URLs.</span>}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
-      </div>
-
-      {/* Stats */}
-      <div className="bg-gray-700 rounded-lg p-3 text-xs space-y-1">
-        <p><span className="text-gray-400">Components:</span> {form.components.length}</p>
-        <p><span className="text-gray-400">Title:</span> {form.title.length}/256</p>
-        <p><span className="text-gray-400">Description:</span> {form.description.length}/2048</p>
-      </div>
-
-      {/* Info */}
-      <div className="bg-blue-900 border border-blue-700 rounded-lg p-3 text-xs text-blue-200">
-        <p className="font-semibold mb-1">✓ Live Preview</p>
-        <p>Changes appear instantly as you edit.</p>
+        <div className="mt-3 border-t border-white/10 pt-2 text-xs text-[#949ba4]">This message was sent by an admin of this server, not by Gatekeeper.</div>
       </div>
     </div>
   );

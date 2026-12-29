@@ -234,6 +234,7 @@ export interface ContainerContent {
     footer?: string;
     author?: string;
     components?: Record<string, any>[];
+    blocks?: ContainerBlock[];
 }
 
 export interface Container {

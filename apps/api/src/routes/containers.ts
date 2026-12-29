@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import type { ContainerBlock } from "@gatekeeper/types";
 
 interface CreateContainerRequest {
     name: string;
@@ -11,6 +12,7 @@ interface CreateContainerRequest {
         fields?: Array<{ name: string; value: string; inline?: boolean }>;
         footer?: string;
         author?: string;
+        blocks?: ContainerBlock[];
     };
 }
 
