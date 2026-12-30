@@ -24,6 +24,7 @@ export const OPTIONAL_CONFIG_KEYS = [
     'STRIPE_WEBHOOK_SECRET',
     'STRIPE_PAYMENT_LINK_URL',
     'STRIPE_PREMIUM_PRICE_ID',
+    'TALLY_API_KEY',
 ] as const;
 
 export type ConfigKey = (typeof CONFIG_KEYS)[number];

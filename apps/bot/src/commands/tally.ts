@@ -5,7 +5,7 @@ import {
     MessageFlags,
     PermissionFlagsBits,
 } from "discord.js";
-import { publishTallySetupPanel } from "#utils";
+import { fetchTallyFormDetails, publishTallySetupPanel } from "#utils";
 import { IntegrationContextType, publishConfig } from "#plugins";
 
 const textChannelTypes: (ChannelType.GuildText | ChannelType.GuildAnnouncement)[] = [
@@ -188,6 +188,18 @@ export default commandModule({
                 });
             }
 
+            let formDetails;
+            try {
+                formDetails = await fetchTallyFormDetails(formId);
+            } catch (error) {
+                console.error(`[Tally] Failed to verify form ${formId}:`, error);
+                const message = error instanceof Error ? error.message : "Unknown Tally API error";
+                return ctx.reply({
+                    content: `I couldn't authorize with Tally or find that form: ${message}`,
+                    flags: MessageFlags.Ephemeral,
+                });
+            }
+
             const channel = ctx.options.getChannel("channel");
             if (channel && !(await validateChannel(channel))) {
                 return ctx.reply({
@@ -217,14 +229,27 @@ export default commandModule({
                 });
             }
 
+            const existingRoute = await prisma.tallyFormRoute.findUnique({
+                where: { tallyFormId_guildId: { tallyFormId: formId, guildId } },
+            });
+            const baselineAt = new Date();
             const route = await prisma.tallyFormRoute.upsert({
                 where: { tallyFormId_guildId: { tallyFormId: formId, guildId } },
-                update: { channelId: channel?.id ?? null },
+                update: {
+                    channelId: channel?.id ?? null,
+                    tallyFormName: formDetails.name,
+                    ...(!existingRoute?.syncInitialized
+                        ? { syncInitialized: true, lastSyncAt: baselineAt }
+                        : {}),
+                },
                 create: {
                     tallyFormId: formId,
+                    tallyFormName: formDetails.name,
                     guildId,
                     channelId: channel?.id ?? null,
                     defaultPageSize: 3,
+                    syncInitialized: true,
+                    lastSyncAt: baselineAt,
                 },
             });
 

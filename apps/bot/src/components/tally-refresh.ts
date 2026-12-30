@@ -1,6 +1,6 @@
 import { commandModule, CommandType } from "@sern/handler";
 import { MessageFlags } from "discord.js";
-import { refreshTallySubmissionQueue } from "#utils";
+import { refreshTallyForm } from "#utils";
 
 export default commandModule({
     type: CommandType.Button,
@@ -36,17 +36,32 @@ export default commandModule({
 
         await ctx.deferReply({ flags: MessageFlags.Ephemeral });
         try {
-            const result = await refreshTallySubmissionQueue(ctx.client, prisma, route.id);
+            const result = await refreshTallyForm(ctx.client, prisma, route.id);
             if (!result) {
                 return ctx.editReply("A submission check is already running or the bot is still starting. Try again shortly.");
             }
 
-            if (result.delivered === 0 && result.failed === 0 && result.remaining === 0) {
-                return ctx.editReply("No queued webhook submissions were waiting for this form.");
+            if (
+                result.initialized &&
+                result.fetched === 0 &&
+                result.delivered === 0 &&
+                result.remaining === 0
+            ) {
+                return ctx.editReply(
+                    "Initial Tally sync complete. Existing submissions were skipped; new completed submissions will be checked.",
+                );
+            }
+
+            if (result.busy && result.fetched === 0 && result.remaining === 0) {
+                return ctx.editReply("A Tally check is already running for this form. Try again shortly.");
+            }
+
+            if (result.fetched === 0 && result.delivered === 0 && result.failed === 0 && result.remaining === 0) {
+                return ctx.editReply("No new completed submissions were found for this form.");
             }
 
             return ctx.editReply(
-                `Refresh complete for \`${route.tallyFormId}\`: ${result.delivered} delivered, ${result.failed} failed attempt(s), ${result.remaining} still queued.`,
+                `Tally refresh for \`${route.tallyFormId}\`: ${result.fetched} new response(s) fetched, ${result.delivered} delivered, ${result.failed} failed attempt(s), ${result.remaining} still queued.`,
             );
         } catch (error) {
             console.error(`[Tally] Manual refresh failed for form route ${route.id}:`, error);

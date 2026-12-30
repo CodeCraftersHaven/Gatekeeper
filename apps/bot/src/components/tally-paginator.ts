@@ -35,6 +35,7 @@ export default commandModule({
         const payload = buildTallyPaginator({
             ...submission,
             tallyFormId: submission.tallyFormRoute.tallyFormId,
+            tallyFormName: submission.tallyFormRoute.tallyFormName ?? "Tally form response",
         }, page);
         await prisma.tallySubmission.update({
             where: { id: submission.id },

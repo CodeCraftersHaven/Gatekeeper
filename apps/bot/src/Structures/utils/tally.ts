@@ -8,7 +8,13 @@ import {
     TextDisplayBuilder,
     type Client,
 } from "discord.js";
-import type { PrismaClient } from "@gatekeeper/database";
+import { Prisma, type PrismaClient } from "@gatekeeper/database";
+import {
+    fetchTallyFormDetails,
+    fetchTallySubmissions,
+    type TallyQuestion,
+    type TallySubmission as TallyApiSubmission,
+} from "./tallyApi.js";
 
 type QaPair = {
     key: string;
@@ -48,6 +54,7 @@ export function buildTallyPaginator(
         submissionId: string;
         qaJson: unknown;
         pageSize: number;
+        tallyFormName: string;
         tallyFormId: string;
     },
     requestedPage: number,
@@ -60,7 +67,7 @@ export function buildTallyPaginator(
         .setAccentColor(0x5865f2)
         .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
-                `## Tally form response\nForm: \`${clip(input.tallyFormId, 100)}\` • Submission: \`${clip(input.submissionId, 100)}\``,
+                `## ${clip(input.tallyFormName, 100)}\nForm: \`${clip(input.tallyFormId, 100)}\` • Submission: \`${clip(input.submissionId, 100)}\``,
             ),
         );
 
@@ -104,11 +111,15 @@ export function buildTallyPaginator(
     };
 }
 
-export function buildTallySetupPanel(input: { id: string; tallyFormId: string }) {
+export function buildTallySetupPanel(input: {
+    id: string;
+    tallyFormId: string;
+    tallyFormName: string | null;
+}) {
     const section = new SectionBuilder()
         .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
-                `## Tally submission checks\nForm: \`${clip(input.tallyFormId, 100)}\`\nUse the button to process responses already received by the webhook.`,
+                `## ${clip(input.tallyFormName || "Tally form submissions", 100)}\nForm: \`${clip(input.tallyFormId, 100)}\`\nUse the button to check Tally for new completed submissions.`,
             ),
         )
         .setButtonAccessory(
@@ -171,13 +182,138 @@ export async function publishTallySetupPanel(
 }
 
 const activeQueueClients = new WeakSet<Client>();
+const SYNC_LEASE_MS = 2 * 60_000;
+const TALLY_POLL_INTERVAL_MS = 60_000;
 
-export async function refreshTallySubmissionQueue(
+function formatTallyAnswer(value: unknown): string {
+    if (value === null || value === undefined) return "";
+    if (Array.isArray(value)) return value.map(formatTallyAnswer).join(", ");
+    if (typeof value === "object") return JSON.stringify(value) ?? "";
+    return String(value);
+}
+
+function mapTallyAnswers(
+    submission: TallyApiSubmission,
+    questions: TallyQuestion[],
+): QaPair[] {
+    const titles = new Map(questions.map((question) => [question.id, question.title]));
+    return submission.responses.map((response, index) => ({
+        key: response.questionId,
+        question: titles.get(response.questionId) ?? `Question ${index + 1}`,
+        answer: response.formattedAnswer ?? formatTallyAnswer(response.answer),
+    }));
+}
+
+async function syncTallyRoute(prisma: PrismaClient, routeId: string) {
+    const syncStartedAt = new Date();
+    const claim = await prisma.tallyFormRoute.updateMany({
+        where: {
+            id: routeId,
+            OR: [
+                { syncStartedAt: null },
+                { syncStartedAt: { lt: new Date(syncStartedAt.getTime() - SYNC_LEASE_MS) } },
+            ],
+        },
+        data: { syncStartedAt },
+    });
+    if (claim.count === 0) {
+        return { busy: true, initialized: false, fetched: 0 };
+    }
+
+    try {
+        const route = await prisma.tallyFormRoute.findUnique({ where: { id: routeId } });
+        if (!route) throw new Error(`Tally form route ${routeId} no longer exists`);
+
+        const formDetails = route.tallyFormName
+            ? null
+            : await fetchTallyFormDetails(route.tallyFormId);
+
+        if (!route.syncInitialized || !route.lastSyncAt) {
+            await prisma.tallyFormRoute.update({
+                where: { id: routeId },
+                data: {
+                    ...(formDetails ? { tallyFormName: formDetails.name } : {}),
+                    syncInitialized: true,
+                    lastSyncAt: syncStartedAt,
+                    syncStartedAt: null,
+                    syncError: null,
+                },
+            });
+            return { busy: false, initialized: true, fetched: 0 };
+        }
+
+        const page = await fetchTallySubmissions(
+            route.tallyFormId,
+            route.lastSyncAt,
+            syncStartedAt,
+        );
+        const submissions = [...page.submissions].sort(
+            (left, right) =>
+                new Date(left.submittedAt).getTime() - new Date(right.submittedAt).getTime(),
+        );
+
+        let fetched = 0;
+        for (const submission of submissions) {
+            if (submission.formId !== route.tallyFormId) {
+                throw new Error(
+                    `Tally API returned submission ${submission.id} for unexpected form ${submission.formId}`,
+                );
+            }
+
+            try {
+                await prisma.tallySubmission.create({
+                    data: {
+                        tallyFormRouteId: route.id,
+                        submissionId: submission.id,
+                        qaJson: mapTallyAnswers(submission, page.questions) as unknown as Prisma.InputJsonValue,
+                        pageSize: route.defaultPageSize,
+                        deliveryStatus: "pending",
+                    },
+                });
+                fetched += 1;
+            } catch (error) {
+                if (
+                    error instanceof Prisma.PrismaClientKnownRequestError &&
+                    error.code === "P2002"
+                ) {
+                    continue;
+                }
+                throw error;
+            }
+        }
+
+        await prisma.tallyFormRoute.update({
+            where: { id: route.id },
+            data: {
+                ...(formDetails ? { tallyFormName: formDetails.name } : {}),
+                lastSyncAt: syncStartedAt,
+                syncStartedAt: null,
+                syncError: null,
+            },
+        });
+        return { busy: false, initialized: false, fetched };
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await prisma.tallyFormRoute.update({
+            where: { id: routeId },
+            data: {
+                syncStartedAt: null,
+                syncError: message.slice(0, 1_000),
+            },
+        });
+        throw error;
+    }
+}
+
+export async function refreshTallyForm(
     client: Client,
     prisma: PrismaClient,
     routeId: string,
 ) {
-    return processTallyQueue(client, prisma, routeId);
+    const sync = await syncTallyRoute(prisma, routeId);
+    const delivery = await processTallyQueue(client, prisma, routeId);
+    if (!delivery) return null;
+    return { ...sync, ...delivery };
 }
 
 async function processTallyQueue(client: Client, prisma: PrismaClient, routeId?: string) {
@@ -262,6 +398,7 @@ async function processTallyQueue(client: Client, prisma: PrismaClient, routeId?:
                 const payload = buildTallyPaginator({
                     ...submission,
                     tallyFormId: submission.tallyFormRoute.tallyFormId,
+                    tallyFormName: submission.tallyFormRoute.tallyFormName ?? "Tally form response",
                 }, submission.currentPage);
                 const message = await channel.send({
                     flags: payload.flags,
@@ -318,6 +455,29 @@ export function startTallySubmissionWorker(client: Client, prisma: PrismaClient)
             console.error("[Tally] Failed to process submission queue:", error);
         }
     };
+
+    const syncForms = async () => {
+        try {
+            const routes = await prisma.tallyFormRoute.findMany({
+                select: { id: true, tallyFormId: true },
+                orderBy: { createdAt: "asc" },
+            });
+            for (const route of routes) {
+                try {
+                    await syncTallyRoute(prisma, route.id);
+                } catch (error) {
+                    console.error(`[Tally] Failed to fetch submissions for form ${route.tallyFormId}:`, error);
+                }
+            }
+        } catch (error) {
+            console.error("[Tally] Failed to poll tracked forms:", error);
+        }
+    };
+
+    if (!client.shard || client.shard.ids[0] === 0) {
+        void syncForms();
+        setInterval(() => void syncForms(), TALLY_POLL_INTERVAL_MS);
+    }
 
     void processQueue();
     setInterval(() => void processQueue(), POLL_INTERVAL_MS);
