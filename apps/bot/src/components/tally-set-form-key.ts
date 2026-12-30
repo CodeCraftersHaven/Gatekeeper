@@ -32,7 +32,6 @@ export default commandModule({
                 credentialUserId: null,
             });
         } catch (error) {
-            console.error(`[Tally] One-time form registration failed for form ${setup.formId}:`, error);
             const reason = error instanceof Error ? error.message : "Unknown Tally error";
             return ctx.editReply(
                 `I couldn't verify or register that form: ${reason}\n\nYour API key was used only for this request. It was not saved, logged, or displayed back to users.`,
@@ -46,11 +45,7 @@ export default commandModule({
                 registration.route.id,
                 registration.destinationChannelId,
             );
-        } catch (error) {
-            console.error(
-                `[Tally] Form ${setup.formId} was saved, but its setup panel could not be posted:`,
-                error,
-            );
+        } catch {
             return ctx.editReply(
                 `Form \`${setup.formId}\` was registered, but I couldn't post its refresh panel. Check my channel permissions and run \`/tally set-form\` again.\n\nYour API key was used only for setup; it was not saved, logged, or displayed back to users.`,
             );

@@ -33,7 +33,6 @@ export default commandModule({
                 "Your Tally API key was validated and saved encrypted in your profile. It will never be shown again; use `/tally-key remove` to delete it.",
             );
         } catch (error) {
-            console.error(`[Tally] Failed to validate or save the profile key for user ${ctx.user.id}:`, error);
             const reason = error instanceof Error ? error.message : "Unknown Tally error";
             const instructions = isTallyUnauthorizedError(error)
                 ? `\n\n${TALLY_API_KEY_INSTRUCTIONS}`

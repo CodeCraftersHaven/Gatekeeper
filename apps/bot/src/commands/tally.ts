@@ -147,8 +147,7 @@ export default commandModule({
                 for (const route of inheritedRoutes) {
                     await publishTallySetupPanel(ctx.client, prisma, route.id, channel.id);
                 }
-            } catch (error) {
-                console.error(`[Tally] Default channel saved, but a setup panel could not be refreshed for guild ${guildId}:`, error);
+            } catch {
                 return ctx.reply({
                     content: `The default channel was saved as <#${channel.id}>, but I couldn't refresh every form's setup panel. Check my channel permissions and run \`/tally set-default\` again.`,
                     flags: MessageFlags.Ephemeral,
@@ -205,7 +204,6 @@ export default commandModule({
             try {
                 apiKey = await getSavedTallyApiKey(prisma, ctx.user.id);
             } catch (error) {
-                console.error(`[Tally] Failed to read the saved API key for user ${ctx.user.id}:`, error);
                 const reason = error instanceof Error ? error.message : "Unknown credential error";
                 return ctx.reply({
                     content: `I couldn't use your saved Tally key: ${reason} Replace it with \`/tally-key save\` or remove it with \`/tally-key remove\`.`,
@@ -232,7 +230,6 @@ export default commandModule({
                     credentialUserId: ctx.user.id,
                 });
             } catch (error) {
-                console.error(`[Tally] Failed to register form ${formId}:`, error);
                 const message = error instanceof Error ? error.message : "Unknown Tally error";
                 return ctx.interaction.editReply(`I couldn't verify or register that form: ${message}`);
             }
@@ -245,8 +242,7 @@ export default commandModule({
                     route.id,
                     destinationChannelId,
                 );
-            } catch (error) {
-                console.error(`[Tally] Form ${formId} was saved, but its setup panel could not be posted:`, error);
+            } catch {
                 return ctx.interaction.editReply(
                     `Form \`${formId}\` was registered, but I couldn't post its refresh panel. Check my channel permissions and run \`/tally set-form\` again.`,
                 );

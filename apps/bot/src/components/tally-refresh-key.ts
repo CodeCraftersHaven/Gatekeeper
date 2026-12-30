@@ -63,7 +63,6 @@ export default commandModule({
                 `Tally refresh for \`${route.tallyFormId}\`: ${result.fetched} new response(s) fetched, ${result.delivered} delivered, ${result.failed} failed attempt(s), ${result.remaining} still queued.\n\nYour API key was used only for this refresh. It was not saved, logged, or displayed back to users.`,
             );
         } catch (error) {
-            console.error(`[Tally] One-time manual refresh failed for form route ${route.id}:`, error);
             const reason = error instanceof Error ? error.message : "Unknown Tally error";
             const instructions = isTallyUnauthorizedError(error)
                 ? `\n\n${TALLY_API_KEY_INSTRUCTIONS}`

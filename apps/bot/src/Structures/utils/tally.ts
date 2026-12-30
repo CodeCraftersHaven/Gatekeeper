@@ -506,7 +506,6 @@ async function processTallyQueue(client: Client, prisma: PrismaClient, routeId?:
                     },
                 });
                 failed += 1;
-                console.error(`[Tally] Failed to deliver submission ${submission.id}:`, error);
             }
         }
 
@@ -529,8 +528,8 @@ export function startTallySubmissionWorker(client: Client, prisma: PrismaClient)
     const processQueue = async () => {
         try {
             await processTallyQueue(client, prisma);
-        } catch (error) {
-            console.error("[Tally] Failed to process submission queue:", error);
+        } catch {
+            return;
         }
     };
 
@@ -548,11 +547,15 @@ export function startTallySubmissionWorker(client: Client, prisma: PrismaClient)
                     if (!apiKey) continue;
                     await syncTallyRoute(prisma, route.id, apiKey);
                 } catch (error) {
-                    console.error(`[Tally] Failed to fetch submissions for form ${route.tallyFormId}:`, error);
+                    const message = error instanceof Error ? error.message : String(error);
+                    await prisma.tallyFormRoute.update({
+                        where: { id: route.id },
+                        data: { syncError: message.slice(0, 1_000) },
+                    });
                 }
             }
-        } catch (error) {
-            console.error("[Tally] Failed to poll tracked forms:", error);
+        } catch {
+            return;
         }
     };
 

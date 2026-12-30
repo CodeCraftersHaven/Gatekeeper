@@ -44,7 +44,6 @@ export default commandModule({
         try {
             apiKey = await getSavedTallyApiKey(prisma, ctx.user.id);
         } catch (error) {
-            console.error(`[Tally] Failed to read the saved API key for user ${ctx.user.id}:`, error);
             const reason = error instanceof Error ? error.message : "Unknown credential error";
             return ctx.reply({
                 content: `I couldn't use your saved Tally key: ${reason} Replace it with \`/tally-key save\` or remove it with \`/tally-key remove\`.`,
@@ -96,7 +95,6 @@ export default commandModule({
                 `Tally refresh for \`${route.tallyFormId}\`: ${result.fetched} new response(s) fetched, ${result.delivered} delivered, ${result.failed} failed attempt(s), ${result.remaining} still queued. Your saved key remains encrypted in your profile and cannot be viewed.`,
             );
         } catch (error) {
-            console.error(`[Tally] Manual refresh failed for form route ${route.id}:`, error);
             const reason = error instanceof Error ? error.message : "Unknown Tally error";
             const instructions = isTallyUnauthorizedError(error)
                 ? `\n\n${TALLY_API_KEY_INSTRUCTIONS}`
