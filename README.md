@@ -473,6 +473,32 @@ Emoji resolution supports:
 - Name-based lookup
 - Correct Discord emoji mention formatting
 
+### Tally Form Submissions
+
+Administrators can route completed Tally submissions to a server channel with
+`/tally set-form`. Each user can either enter an API key for each setup/refresh
+or save their own key with `/tally-key save`. Saved keys are encrypted at rest
+with AES-256-GCM and are never shown again; one-time keys are used only for the
+requested action and are not saved to the profile, logged, or echoed back.
+
+To create or retrieve a Tally API key:
+
+1. Go to https://tally.so/settings.
+2. Sign in.
+3. Click **API keys** at the top.
+4. Create a new API key.
+5. Copy it before it disappears.
+
+Configure `TALLY_ENCRYPTION_KEY` in the bot's server environment to enable
+profile-saved keys. Generate a 32-byte key as 64 hexadecimal characters with
+`openssl rand -hex 32`, and set the same value on every bot instance without
+quotes. Keep this secret stable; changing it makes existing saved Tally keys
+undecryptable. Without it, users can still enter one-time keys.
+Only routes registered with a saved profile key are polled automatically;
+one-time-key routes are checked when someone uses the refresh button.
+The legacy server-wide `TALLY_API_KEY` setting is no longer used; remove it from
+the deployment environment and rotate any previously exposed key.
+
 ### Premium and YouTube Upload Alerts
 
 Users can configure one YouTube upload alert in one server with:

@@ -464,10 +464,11 @@ model CustomApp {
 }
 
 model User {
-    avatar    String?
-    createdAt DateTime @default(now())
-    id        String   @id
-    username  String
+    avatar               String?
+    createdAt            DateTime @default(now())
+    id                   String   @id
+    tallyApiKeyEncrypted String?
+    username             String
 }
 
 model Sticky {
@@ -565,25 +566,27 @@ model Cooldowns {
 }
 
 model TallyFormRoute {
-  id              String   @id @default(cuid())
-  tallyFormId     String
-  tallyFormName   String?
-  guildId         String
-  channelId       String?
-  setupChannelId  String?
-  setupMessageId  String?
-  defaultPageSize Int      @default(3)
-  webhookSecret   String?  // optional per-form secret override
-  lastSyncAt      DateTime?
-  syncStartedAt   DateTime?
-  syncInitialized Boolean  @default(false)
-  syncError       String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id               String   @id @default(cuid())
+  tallyFormId      String
+  tallyFormName    String?
+  guildId          String
+  credentialUserId String?
+  channelId        String?
+  setupChannelId   String?
+  setupMessageId   String?
+  defaultPageSize  Int      @default(3)
+  webhookSecret    String?  // optional per-form secret override
+  lastSyncAt       DateTime?
+  syncStartedAt    DateTime?
+  syncInitialized  Boolean  @default(false)
+  syncError        String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   submissions     TallySubmission[]
 
   @@unique([tallyFormId, guildId])
+  @@index([credentialUserId])
 }
 
 model TallyGuildSettings {

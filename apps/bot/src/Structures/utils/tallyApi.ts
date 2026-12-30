@@ -1,5 +1,3 @@
-import { env } from "@gatekeeper/config";
-
 export interface TallyQuestion {
     id: string;
     title: string;
@@ -28,10 +26,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null;
 }
 
-async function getTally(path: string): Promise<unknown> {
-    const apiKey = env.TALLY_API_KEY.trim();
+async function getTally(path: string, apiKey: string): Promise<unknown> {
+    apiKey = apiKey.trim();
     if (!apiKey) {
-        throw new Error("TALLY_API_KEY is not configured");
+        throw new Error("A Tally API key is required");
     }
 
     const response = await fetch(`https://api.tally.so${path}`, {
@@ -53,10 +51,15 @@ async function getTally(path: string): Promise<unknown> {
     }
 }
 
+export async function verifyTallyApiKey(apiKey: string): Promise<void> {
+    await getTally("/forms?limit=1", apiKey);
+}
+
 export async function fetchTallyFormDetails(
+    apiKey: string,
     formId: string,
 ): Promise<{ id: string; name: string }> {
-    const result = await getTally(`/forms/${encodeURIComponent(formId)}`);
+    const result = await getTally(`/forms/${encodeURIComponent(formId)}`, apiKey);
     if (
         !isRecord(result) ||
         typeof result.id !== "string" ||
@@ -122,6 +125,7 @@ function parseSubmissionsPage(value: unknown): TallySubmissionsPage {
 }
 
 export async function fetchTallySubmissions(
+    apiKey: string,
     formId: string,
     startDate: Date,
     endDate: Date,
@@ -140,7 +144,7 @@ export async function fetchTallySubmissions(
             endDate: endDate.toISOString(),
         });
         const response = parseSubmissionsPage(
-            await getTally(`/forms/${encodeURIComponent(formId)}/submissions?${query}`),
+            await getTally(`/forms/${encodeURIComponent(formId)}/submissions?${query}`, apiKey),
         );
 
         for (const question of response.questions) {

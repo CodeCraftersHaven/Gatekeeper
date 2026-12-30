@@ -5,7 +5,12 @@ import {
     MessageFlags,
     PermissionFlagsBits,
 } from "discord.js";
-import { fetchTallyFormDetails, publishTallySetupPanel } from "#utils";
+import {
+    buildOneTimeFormSetupModal,
+    getSavedTallyApiKey,
+    publishTallySetupPanel,
+    registerTallyForm,
+} from "#utils";
 import { IntegrationContextType, publishConfig } from "#plugins";
 
 const textChannelTypes: (ChannelType.GuildText | ChannelType.GuildAnnouncement)[] = [
@@ -188,18 +193,6 @@ export default commandModule({
                 });
             }
 
-            let formDetails;
-            try {
-                formDetails = await fetchTallyFormDetails(formId);
-            } catch (error) {
-                console.error(`[Tally] Failed to verify form ${formId}:`, error);
-                const message = error instanceof Error ? error.message : "Unknown Tally API error";
-                return ctx.reply({
-                    content: `I couldn't authorize with Tally or find that form: ${message}`,
-                    flags: MessageFlags.Ephemeral,
-                });
-            }
-
             const channel = ctx.options.getChannel("channel");
             if (channel && !(await validateChannel(channel))) {
                 return ctx.reply({
@@ -208,50 +201,42 @@ export default commandModule({
                 });
             }
 
-            let destinationChannelId: string | null = channel?.id ?? null;
-            if (!channel) {
-                const settings = await prisma.tallyGuildSettings.findUnique({
-                    where: { guildId },
-                    select: { defaultChannelId: true },
-                });
-                if (!settings?.defaultChannelId) {
-                    return ctx.reply({
-                        content: "Set a server default with `/tally set-default` or choose a channel override for this form.",
-                        flags: MessageFlags.Ephemeral,
-                    });
-                }
-                destinationChannelId = settings.defaultChannelId;
-            }
-            if (!destinationChannelId) {
+            let apiKey: string | null;
+            try {
+                apiKey = await getSavedTallyApiKey(prisma, ctx.user.id);
+            } catch (error) {
+                console.error(`[Tally] Failed to read the saved API key for user ${ctx.user.id}:`, error);
+                const reason = error instanceof Error ? error.message : "Unknown credential error";
                 return ctx.reply({
-                    content: "Choose a destination channel or configure the server default first.",
+                    content: `I couldn't use your saved Tally key: ${reason} Replace it with \`/tally-key save\` or remove it with \`/tally-key remove\`.`,
                     flags: MessageFlags.Ephemeral,
                 });
             }
 
-            const existingRoute = await prisma.tallyFormRoute.findUnique({
-                where: { tallyFormId_guildId: { tallyFormId: formId, guildId } },
-            });
-            const baselineAt = new Date();
-            const route = await prisma.tallyFormRoute.upsert({
-                where: { tallyFormId_guildId: { tallyFormId: formId, guildId } },
-                update: {
-                    channelId: channel?.id ?? null,
-                    tallyFormName: formDetails.name,
-                    ...(!existingRoute?.syncInitialized
-                        ? { syncInitialized: true, lastSyncAt: baselineAt }
-                        : {}),
-                },
-                create: {
-                    tallyFormId: formId,
-                    tallyFormName: formDetails.name,
+            if (!apiKey) {
+                return ctx.interaction.showModal(buildOneTimeFormSetupModal({
+                    userId: ctx.user.id,
                     guildId,
+                    formId,
                     channelId: channel?.id ?? null,
-                    defaultPageSize: 3,
-                    syncInitialized: true,
-                    lastSyncAt: baselineAt,
-                },
-            });
+                }));
+            }
+
+            await ctx.interaction.deferReply({ flags: MessageFlags.Ephemeral });
+            let registration: Awaited<ReturnType<typeof registerTallyForm>>;
+            try {
+                registration = await registerTallyForm(prisma, guild, {
+                    formId,
+                    apiKey,
+                    channelId: channel?.id ?? null,
+                    credentialUserId: ctx.user.id,
+                });
+            } catch (error) {
+                console.error(`[Tally] Failed to register form ${formId}:`, error);
+                const message = error instanceof Error ? error.message : "Unknown Tally error";
+                return ctx.interaction.editReply(`I couldn't verify or register that form: ${message}`);
+            }
+            const { route, destinationChannelId } = registration;
 
             try {
                 await publishTallySetupPanel(
@@ -262,18 +247,16 @@ export default commandModule({
                 );
             } catch (error) {
                 console.error(`[Tally] Form ${formId} was saved, but its setup panel could not be posted:`, error);
-                return ctx.reply({
-                    content: `Form \`${formId}\` was registered, but I couldn't post its refresh panel. Check my channel permissions and run \`/tally set-form\` again.`,
-                    flags: MessageFlags.Ephemeral,
-                });
+                return ctx.interaction.editReply(
+                    `Form \`${formId}\` was registered, but I couldn't post its refresh panel. Check my channel permissions and run \`/tally set-form\` again.`,
+                );
             }
 
-            return ctx.reply({
-                content: channel
-                    ? `Form \`${formId}\` will post submissions in <#${channel.id}>.`
-                    : `Form \`${formId}\` is registered and will use the server default channel.`,
-                flags: MessageFlags.Ephemeral,
-            });
+            return ctx.interaction.editReply(
+                channel
+                    ? `Form \`${formId}\` will post submissions in <#${channel.id}>. Your saved API key was used; it remains encrypted in your profile and cannot be viewed here.`
+                    : `Form \`${formId}\` is registered and will use the server default channel. Your saved API key was used; it remains encrypted in your profile and cannot be viewed here.`,
+            );
         }
 
         if (subcommand === "remove-form") {

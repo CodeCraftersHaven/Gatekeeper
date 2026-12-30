@@ -4,11 +4,14 @@ import {
     ButtonStyle,
     ContainerBuilder,
     MessageFlags,
+    PermissionFlagsBits,
     SectionBuilder,
     TextDisplayBuilder,
     type Client,
+    type Guild,
 } from "discord.js";
 import { Prisma, type PrismaClient } from "@gatekeeper/database";
+import { getSavedTallyApiKey } from "./tallyCredentials.js";
 import {
     fetchTallyFormDetails,
     fetchTallySubmissions,
@@ -181,6 +184,79 @@ export async function publishTallySetupPanel(
     });
 }
 
+export async function registerTallyForm(
+    prisma: PrismaClient,
+    guild: Guild,
+    input: {
+        formId: string;
+        apiKey: string;
+        channelId: string | null;
+        credentialUserId: string | null;
+    },
+ ) {
+    const formDetails = await fetchTallyFormDetails(input.apiKey, input.formId);
+    const settings = input.channelId
+        ? null
+        : await prisma.tallyGuildSettings.findUnique({
+            where: { guildId: guild.id },
+            select: { defaultChannelId: true },
+        });
+    const destinationChannelId = input.channelId ?? settings?.defaultChannelId;
+    if (!destinationChannelId) {
+        throw new Error(
+            "Set a server default with `/tally set-default` or choose a channel override for this form.",
+        );
+    }
+
+    const channel = await guild.channels.fetch(destinationChannelId);
+    if (
+        !channel ||
+        !channel.isTextBased() ||
+        !("send" in channel) ||
+        !("permissionsFor" in channel)
+    ) {
+        throw new Error("Choose a sendable text channel in this server.");
+    }
+
+    const botMember = await guild.members.fetchMe();
+    if (
+        !channel.permissionsFor(botMember)?.has([
+            PermissionFlagsBits.ViewChannel,
+            PermissionFlagsBits.SendMessages,
+        ])
+    ) {
+        throw new Error("I need permission to view and send messages in the destination channel.");
+    }
+
+    const existingRoute = await prisma.tallyFormRoute.findUnique({
+        where: { tallyFormId_guildId: { tallyFormId: input.formId, guildId: guild.id } },
+    });
+    const baselineAt = new Date();
+    const route = await prisma.tallyFormRoute.upsert({
+        where: { tallyFormId_guildId: { tallyFormId: input.formId, guildId: guild.id } },
+        update: {
+            channelId: input.channelId,
+            tallyFormName: formDetails.name,
+            credentialUserId: input.credentialUserId,
+            ...(!existingRoute?.syncInitialized
+                ? { syncInitialized: true, lastSyncAt: baselineAt }
+                : {}),
+        },
+        create: {
+            tallyFormId: input.formId,
+            tallyFormName: formDetails.name,
+            guildId: guild.id,
+            channelId: input.channelId,
+            credentialUserId: input.credentialUserId,
+            defaultPageSize: 3,
+            syncInitialized: true,
+            lastSyncAt: baselineAt,
+        },
+    });
+
+    return { route, destinationChannelId };
+}
+
 const activeQueueClients = new WeakSet<Client>();
 const SYNC_LEASE_MS = 2 * 60_000;
 const TALLY_POLL_INTERVAL_MS = 60_000;
@@ -204,7 +280,7 @@ function mapTallyAnswers(
     }));
 }
 
-async function syncTallyRoute(prisma: PrismaClient, routeId: string) {
+async function syncTallyRoute(prisma: PrismaClient, routeId: string, apiKey: string) {
     const syncStartedAt = new Date();
     const claim = await prisma.tallyFormRoute.updateMany({
         where: {
@@ -226,7 +302,7 @@ async function syncTallyRoute(prisma: PrismaClient, routeId: string) {
 
         const formDetails = route.tallyFormName
             ? null
-            : await fetchTallyFormDetails(route.tallyFormId);
+            : await fetchTallyFormDetails(apiKey, route.tallyFormId);
 
         if (!route.syncInitialized || !route.lastSyncAt) {
             await prisma.tallyFormRoute.update({
@@ -243,6 +319,7 @@ async function syncTallyRoute(prisma: PrismaClient, routeId: string) {
         }
 
         const page = await fetchTallySubmissions(
+            apiKey,
             route.tallyFormId,
             route.lastSyncAt,
             syncStartedAt,
@@ -309,8 +386,9 @@ export async function refreshTallyForm(
     client: Client,
     prisma: PrismaClient,
     routeId: string,
+    apiKey: string,
 ) {
-    const sync = await syncTallyRoute(prisma, routeId);
+    const sync = await syncTallyRoute(prisma, routeId, apiKey);
     const delivery = await processTallyQueue(client, prisma, routeId);
     if (!delivery) return null;
     return { ...sync, ...delivery };
@@ -459,12 +537,16 @@ export function startTallySubmissionWorker(client: Client, prisma: PrismaClient)
     const syncForms = async () => {
         try {
             const routes = await prisma.tallyFormRoute.findMany({
-                select: { id: true, tallyFormId: true },
+                where: { credentialUserId: { not: null } },
+                select: { id: true, tallyFormId: true, credentialUserId: true },
                 orderBy: { createdAt: "asc" },
             });
             for (const route of routes) {
                 try {
-                    await syncTallyRoute(prisma, route.id);
+                    if (!route.credentialUserId) continue;
+                    const apiKey = await getSavedTallyApiKey(prisma, route.credentialUserId);
+                    if (!apiKey) continue;
+                    await syncTallyRoute(prisma, route.id, apiKey);
                 } catch (error) {
                     console.error(`[Tally] Failed to fetch submissions for form ${route.tallyFormId}:`, error);
                 }

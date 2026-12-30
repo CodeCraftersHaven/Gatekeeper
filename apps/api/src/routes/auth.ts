@@ -30,7 +30,13 @@ export default async function authRoutes(fastify: FastifyInstance) {
 
   fastify.get('/me', { preHandler: fastify.authenticate }, async (request, reply) => {
     const user = await fastify.prisma.user.findUnique({
-      where: { id: request.user.id }
+      where: { id: request.user.id },
+      select: {
+        id: true,
+        username: true,
+        avatar: true,
+        createdAt: true
+      }
     });
 
     if (!user) {

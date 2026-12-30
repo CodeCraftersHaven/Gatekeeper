@@ -32,3 +32,4 @@ export * from './youtube-uploads.js';
 export * from './temporary-voice.js';
 export * from './tally.js';
 export * from './tallyApi.js';
+export * from './tallyCredentials.js';
