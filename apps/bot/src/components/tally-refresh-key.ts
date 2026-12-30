@@ -23,6 +23,8 @@ export default commandModule({
             !route ||
             route.guildId !== ctx.guildId ||
             route.setupChannelId !== ctx.channelId ||
+            route.credentialId !== null ||
+            route.credentialUserId !== null ||
             (ctx.isFromMessage() && route.setupMessageId !== ctx.message.id)
         ) {
             return ctx.reply({

@@ -82,52 +82,122 @@ export function decryptTallyApiKey(encrypted: string): string {
 
 export async function getSavedTallyApiKey(
     prisma: PrismaClient,
-    userId: string,
+    credentialId: string,
 ): Promise<string | null> {
-    const profile = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { tallyApiKeyEncrypted: true },
+    const credential = await prisma.tallyCredential.findUnique({
+        where: { id: credentialId },
+        select: { encryptedKey: true },
     });
-    return profile?.tallyApiKeyEncrypted
-        ? decryptTallyApiKey(profile.tallyApiKeyEncrypted)
+    return credential
+        ? decryptTallyApiKey(credential.encryptedKey)
         : null;
+}
+
+export async function migrateLegacyTallyKey(prisma: PrismaClient, userId: string): Promise<void> {
+    await prisma.$transaction(async (tx) => {
+        const profile = await tx.user.findUnique({
+            where: { id: userId },
+            select: { tallyApiKeyEncrypted: true },
+        });
+        if (!profile?.tallyApiKeyEncrypted) {
+            await tx.tallyFormRoute.updateMany({
+                where: { credentialUserId: userId, credentialId: null },
+                data: { credentialUserId: null },
+            });
+            return;
+        }
+
+        const credential = await tx.tallyCredential.upsert({
+            where: { id: `legacy-${userId}` },
+            update: {},
+            create: {
+                id: `legacy-${userId}`,
+                ownerId: userId,
+                nickname: `Legacy key (${userId})`,
+                encryptedKey: profile.tallyApiKeyEncrypted,
+            },
+        });
+        await tx.tallyFormRoute.updateMany({
+            where: { credentialUserId: userId, credentialId: null },
+            data: { credentialId: credential.id },
+        });
+        await tx.user.updateMany({
+            where: { id: userId, tallyApiKeyEncrypted: profile.tallyApiKeyEncrypted },
+            data: { tallyApiKeyEncrypted: null },
+        });
+    });
 }
 
 export async function saveTallyApiKey(
     prisma: PrismaClient,
     profile: { id: string; username: string; avatar: string | null },
     apiKey: string,
+    nickname: string,
+    access: "owner" | "members" | "everyone",
+    allowedUsers: string[],
 ): Promise<void> {
     const normalizedKey = apiKey.trim();
     getEncryptionKey();
     await verifyTallyApiKey(normalizedKey);
     const encrypted = encryptTallyApiKey(normalizedKey);
 
-    await prisma.user.upsert({
-        where: { id: profile.id },
-        update: { tallyApiKeyEncrypted: encrypted },
-        create: {
-            ...profile,
-            tallyApiKeyEncrypted: encrypted,
-        },
+    await prisma.$transaction(async (tx) => {
+        await tx.user.upsert({
+            where: { id: profile.id },
+            update: {},
+            create: profile,
+        });
+        await tx.tallyCredential.create({
+            data: { ownerId: profile.id, nickname, encryptedKey: encrypted, access, allowedUsers },
+        });
     });
 }
 
 export async function removeSavedTallyApiKey(
     prisma: PrismaClient,
     userId: string,
+    credentialId: string,
 ): Promise<boolean> {
-    const result = await prisma.user.updateMany({
-        where: { id: userId, tallyApiKeyEncrypted: { not: null } },
-        data: { tallyApiKeyEncrypted: null },
+    const result = await prisma.$transaction(async (tx) => {
+        const credential = await tx.tallyCredential.findFirst({
+            where: { id: credentialId, ownerId: userId },
+            select: { id: true },
+        });
+        if (!credential) return 0;
+        await tx.tallyFormRoute.updateMany({
+            where: { credentialId: credential.id },
+            data: { credentialId: null, credentialUserId: null },
+        });
+        return (await tx.tallyCredential.deleteMany({
+            where: { id: credential.id, ownerId: userId },
+        })).count;
     });
-    return result.count > 0;
+    return result > 0;
+}
+
+export async function tallyCredentialChoices(
+    prisma: PrismaClient,
+    userId: string,
+    search: string,
+): Promise<{ name: string; value: string }[]> {
+    await migrateLegacyTallyKey(prisma, userId);
+    const credentials = await prisma.tallyCredential.findMany({
+        where: {
+            ownerId: userId,
+            nickname: { contains: search, mode: "insensitive" },
+        },
+        orderBy: { nickname: "asc" },
+        take: 25,
+        select: { id: true, nickname: true },
+    });
+    return credentials.map((credential) => ({ name: credential.nickname, value: credential.id }));
 }
 
 export function buildTallyApiKeyModal(
     customId: string,
     title: string,
     placeholder = "One-time only; not saved, logged, or echoed back",
+    withNickname = false,
 ): ModalBuilder {
     const input = new TextInputBuilder()
         .setCustomId("api-key")
@@ -136,7 +206,7 @@ export function buildTallyApiKeyModal(
         .setMaxLength(512)
         .setPlaceholder(placeholder);
 
-    return new ModalBuilder()
+    const modal = new ModalBuilder()
         .setCustomId(customId)
         .setTitle(title)
         .addLabelComponents(
@@ -144,6 +214,20 @@ export function buildTallyApiKeyModal(
                 .setLabel("Tally API key")
                 .setTextInputComponent(input),
         );
+    if (withNickname) {
+        modal.addLabelComponents(
+            new LabelBuilder()
+                .setLabel("Key nickname")
+                .setTextInputComponent(
+                    new TextInputBuilder()
+                        .setCustomId("nickname")
+                        .setStyle(TextInputStyle.Short)
+                        .setRequired(true)
+                        .setMaxLength(40),
+                ),
+        );
+    }
+    return modal;
 }
 
 interface PendingFormSetup {

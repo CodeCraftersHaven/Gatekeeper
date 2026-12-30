@@ -44,17 +44,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null;
 }
 
-async function getTally(path: string, apiKey: string): Promise<unknown> {
+async function requestTally(
+    path: string,
+    apiKey: string,
+    method = "GET",
+    body?: unknown,
+): Promise<Response> {
     apiKey = apiKey.trim();
     if (!apiKey) {
         throw new Error("A Tally API key is required");
     }
 
     const response = await fetch(`https://api.tally.so${path}`, {
+        method,
         headers: {
             Authorization: `Bearer ${apiKey}`,
             Accept: "application/json",
+            ...(body ? { "Content-Type": "application/json" } : {}),
         },
+        ...(body ? { body: JSON.stringify(body) } : {}),
         signal: AbortSignal.timeout(15_000),
     });
 
@@ -62,11 +70,53 @@ async function getTally(path: string, apiKey: string): Promise<unknown> {
         throw new TallyApiError(response.status);
     }
 
+    return response;
+}
+
+async function getTally(path: string, apiKey: string): Promise<unknown> {
+    const response = await requestTally(path, apiKey);
     try {
         return await response.json();
     } catch {
         throw new Error("Tally API returned invalid JSON");
     }
+}
+
+export async function listTallyWebhooks(
+    apiKey: string,
+    formId: string,
+): Promise<{ id: string; url: string; isEnabled: boolean }[]> {
+    const webhooks: { id: string; url: string; isEnabled: boolean }[] = [];
+    let page = 1;
+    let hasMore = true;
+
+    while (hasMore) {
+        const query = new URLSearchParams({ formId, limit: "100", page: String(page) });
+        const result = await getTally(`/webhooks?${query}`, apiKey);
+        if (!isRecord(result) || !Array.isArray(result.webhooks)) {
+            throw new Error("Tally API returned an invalid webhook list");
+        }
+        for (const item of result.webhooks) {
+            if (isRecord(item) && typeof item.id === "string" && typeof item.url === "string") {
+                webhooks.push({ id: item.id, url: item.url, isEnabled: item.isEnabled !== false });
+            }
+        }
+        hasMore = result.hasMore === true;
+        page += 1;
+    }
+
+    return webhooks;
+}
+
+export async function createTallyWebhook(
+    apiKey: string,
+    input: { formId: string; url: string; signingSecret: string },
+): Promise<void> {
+    await requestTally("/webhooks", apiKey, "POST", { ...input, eventTypes: ["FORM_RESPONSE"] });
+}
+
+export async function deleteTallyWebhook(apiKey: string, webhookId: string): Promise<void> {
+    await requestTally(`/webhooks/${encodeURIComponent(webhookId)}`, apiKey, "DELETE");
 }
 
 export async function verifyTallyApiKey(apiKey: string): Promise<void> {

@@ -10,7 +10,13 @@ export default commandModule({
     type: CommandType.Modal,
     name: "tally-key-modal",
     async execute(ctx, { params, deps: { prisma } }) {
-        if (params !== "save") {
+        const [action, access, memberId] = params?.split("/") ?? [];
+        if (
+            action !== "save" ||
+            (access !== "owner" && access !== "members" && access !== "everyone") ||
+            !memberId ||
+            (memberId !== "none" && (access !== "members" || !/^\d{1,20}$/.test(memberId)))
+        ) {
             return ctx.reply({
                 content: "This Tally key form is invalid. Run `/tally-key save` again.",
                 flags: MessageFlags.Ephemeral,
@@ -18,6 +24,13 @@ export default commandModule({
         }
 
         const apiKey = ctx.fields.getTextInputValue("api-key").trim();
+        const nickname = ctx.fields.getTextInputValue("nickname").trim();
+        if (!nickname || nickname.startsWith("Legacy key (")) {
+            return ctx.reply({
+                content: "Enter a non-empty nickname that does not start with `Legacy key (`.",
+                flags: MessageFlags.Ephemeral,
+            });
+        }
         await ctx.deferReply({ flags: MessageFlags.Ephemeral });
         try {
             await saveTallyApiKey(
@@ -28,9 +41,12 @@ export default commandModule({
                     avatar: ctx.user.avatar,
                 },
                 apiKey,
+                nickname,
+                access,
+                memberId === "none" ? [] : [memberId],
             );
             return ctx.editReply(
-                "Your Tally API key was validated and saved encrypted in your profile. It will never be shown again; use `/tally-key remove` to delete it.",
+                "Your Tally API key was validated and saved encrypted in your profile. It will never be shown again. Use `/tally-key manage` to change access.",
             );
         } catch (error) {
             const reason = error instanceof Error ? error.message : "Unknown Tally error";

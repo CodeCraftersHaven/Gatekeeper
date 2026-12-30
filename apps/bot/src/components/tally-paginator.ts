@@ -22,7 +22,6 @@ export default commandModule({
             !submission ||
             submission.deliveryStatus !== "delivered" ||
             submission.discordMessageId !== ctx.message.id ||
-            submission.tallyFormRoute.channelId !== ctx.channelId ||
             submission.tallyFormRoute.guildId !== ctx.guildId
         ) {
             return ctx.reply({

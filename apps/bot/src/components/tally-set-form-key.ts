@@ -30,6 +30,7 @@ export default commandModule({
                 apiKey,
                 channelId: setup.channelId,
                 credentialUserId: null,
+                credentialId: null,
             });
         } catch (error) {
             const reason = error instanceof Error ? error.message : "Unknown Tally error";
@@ -52,7 +53,7 @@ export default commandModule({
         }
 
         return ctx.editReply(
-            `Form \`${setup.formId}\` is registered. Your API key was used only for setup; it was not saved, logged, or displayed back to users. Refreshes will ask for a key each time unless you save one with \`/tally-key save\`.`,
+            `Form \`${setup.formId}\` is registered. ${registration.webhookNote} Your API key was used only for setup; it was not saved, logged, or displayed back to users. Refreshes will ask for a key each time unless you save one with \`/tally-key save\`.`,
         );
     },
 });

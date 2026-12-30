@@ -10,8 +10,11 @@ import {
     type Client,
     type Guild,
 } from "discord.js";
+import pg from "pg";
+import { env } from "@gatekeeper/config";
 import { Prisma, type PrismaClient } from "@gatekeeper/database";
-import { getSavedTallyApiKey } from "./tallyCredentials.js";
+import { connectTallyWebhook } from "./tallyWebhooks.js";
+import { getSavedTallyApiKey, migrateLegacyTallyKey } from "./tallyCredentials.js";
 import {
     fetchTallyFormDetails,
     fetchTallySubmissions,
@@ -192,6 +195,7 @@ export async function registerTallyForm(
         apiKey: string;
         channelId: string | null;
         credentialUserId: string | null;
+        credentialId: string | null;
     },
  ) {
     const formDetails = await fetchTallyFormDetails(input.apiKey, input.formId);
@@ -238,6 +242,7 @@ export async function registerTallyForm(
             channelId: input.channelId,
             tallyFormName: formDetails.name,
             credentialUserId: input.credentialUserId,
+            credentialId: input.credentialId,
             ...(!existingRoute?.syncInitialized
                 ? { syncInitialized: true, lastSyncAt: baselineAt }
                 : {}),
@@ -248,13 +253,34 @@ export async function registerTallyForm(
             guildId: guild.id,
             channelId: input.channelId,
             credentialUserId: input.credentialUserId,
+            credentialId: input.credentialId,
             defaultPageSize: 3,
             syncInitialized: true,
             lastSyncAt: baselineAt,
         },
     });
 
-    return { route, destinationChannelId };
+    let webhookNote: string;
+    try {
+        webhookNote = await connectTallyWebhook(prisma, route, input.apiKey)
+            ? "New responses will post here as soon as they are submitted."
+            : "Instant delivery is off because the bot's API has no public address.";
+    } catch (error) {
+        const reason = error instanceof Error ? error.message : "Unknown Tally error";
+        webhookNote = `I couldn't turn on instant delivery (${reason}). Use the refresh button, or run \`/tally set-form\` again to retry.`;
+    }
+
+    return { route, destinationChannelId, webhookNote };
+}
+
+/** Connects forms tracked before instant delivery existed; failures leave polling and refresh working. */
+async function ensureTallyWebhook(prisma: PrismaClient, routeId: string, apiKey: string) {
+    try {
+        const route = await prisma.tallyFormRoute.findUnique({ where: { id: routeId } });
+        if (route && !route.webhookSecret) await connectTallyWebhook(prisma, route, apiKey);
+    } catch {
+        return;
+    }
 }
 
 const activeQueueClients = new WeakSet<Client>();
@@ -422,6 +448,7 @@ export async function refreshTallyForm(
     apiKey: string,
 ) {
     const sync = await syncTallyRoute(prisma, routeId, apiKey);
+    await ensureTallyWebhook(prisma, routeId, apiKey);
     const delivery = await processTallyQueue(client, prisma, routeId);
     if (!delivery) return null;
     return { ...sync, ...delivery };
@@ -558,27 +585,68 @@ async function processTallyQueue(client: Client, prisma: PrismaClient, routeId?:
 }
 
 export function startTallySubmissionWorker(client: Client, prisma: PrismaClient): void {
+    let processing = false;
+    let requested = false;
     const processQueue = async () => {
+        requested = true;
+        if (processing) return;
+        processing = true;
         try {
-            await processTallyQueue(client, prisma);
+            while (requested) {
+                requested = false;
+                await processTallyQueue(client, prisma);
+            }
         } catch {
             return;
+        } finally {
+            processing = false;
+        }
+    };
+
+    // The API sends this notification when a Tally webhook queues a response.
+    const listenForSubmissions = async () => {
+        const listener = new pg.Client({ connectionString: env.DATABASE_URL });
+        let retrying = false;
+        const retry = () => {
+            if (retrying) return;
+            retrying = true;
+            void listener.end().catch(() => undefined);
+            setTimeout(() => void listenForSubmissions(), POLL_INTERVAL_MS);
+        };
+        listener.on("error", retry);
+        listener.on("end", retry);
+        listener.on("notification", () => void processQueue());
+
+        try {
+            await listener.connect();
+            await listener.query("LISTEN tally_submission");
+            await processQueue();
+        } catch {
+            retry();
         }
     };
 
     const syncForms = async () => {
         try {
             const routes = await prisma.tallyFormRoute.findMany({
-                where: { credentialUserId: { not: null } },
-                select: { id: true, tallyFormId: true, credentialUserId: true },
+                where: { OR: [{ credentialId: { not: null } }, { credentialUserId: { not: null } }] },
+                select: { id: true, credentialId: true, credentialUserId: true },
                 orderBy: { createdAt: "asc" },
             });
             for (const route of routes) {
                 try {
-                    if (!route.credentialUserId) continue;
-                    const apiKey = await getSavedTallyApiKey(prisma, route.credentialUserId);
+                    if (!route.credentialId && route.credentialUserId) {
+                        await migrateLegacyTallyKey(prisma, route.credentialUserId);
+                    }
+                    const current = await prisma.tallyFormRoute.findUnique({
+                        where: { id: route.id },
+                        select: { credentialId: true },
+                    });
+                    if (!current?.credentialId) continue;
+                    const apiKey = await getSavedTallyApiKey(prisma, current.credentialId);
                     if (!apiKey) continue;
                     await syncTallyRoute(prisma, route.id, apiKey);
+                    await ensureTallyWebhook(prisma, route.id, apiKey);
                 } catch (error) {
                     const message = error instanceof Error ? error.message : String(error);
                     await prisma.tallyFormRoute.update({
@@ -597,6 +665,7 @@ export function startTallySubmissionWorker(client: Client, prisma: PrismaClient)
         setInterval(() => void syncForms(), TALLY_POLL_INTERVAL_MS);
     }
 
+    void listenForSubmissions();
     void processQueue();
     setInterval(() => void processQueue(), POLL_INTERVAL_MS);
 }

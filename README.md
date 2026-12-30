@@ -476,10 +476,33 @@ Emoji resolution supports:
 ### Tally Form Submissions
 
 Administrators can route completed Tally submissions to a server channel with
-`/tally set-form`. Each user can either enter an API key for each setup/refresh
-or save their own key with `/tally-key save`. Saved keys are encrypted at rest
-with AES-256-GCM and are never shown again; one-time keys are used only for the
-requested action and are not saved to the profile, logged, or echoed back.
+`/tally set-form`. Select a saved key by nickname or omit it to enter a one-time
+key for setup and each refresh. Users can save multiple named keys with
+`/tally-key save`, and change each key's access with `/tally-key manage`:
+owner only, selected members, or everyone with access to the channel. Other
+members can request a refresh; the key owner is pinged in the form channel and
+must approve within ten minutes. Removing a key stops automatic polling for
+its forms; subsequent refreshes require a one-time key. Use `/tally form remove`
+and its server-specific autocomplete to stop tracking a form.
+
+New responses post almost immediately. Registering a form creates a webhook on
+it in Tally, pointing to `<API_BASE_URL>/tally/webhook/<route-id>` and signed
+with its own secret. The API verifies and queues the response, then notifies the
+bot through Postgres. This requires the API to run, and `API_BASE_URL` to be a
+public address (instant delivery is skipped for `localhost`). This also works for
+one-time-key forms, because delivery needs no API key. Forms tracked earlier are
+connected on their next refresh or scheduled check, or by running
+`/tally set-form` again. Removing a form deletes its webhook only when the person
+removing it owns the linked saved key; otherwise delete it in Tally. After
+changing `API_BASE_URL`, run `/tally set-form` again for each form.
+
+Saved keys are encrypted at rest with AES-256-GCM and are never shown again;
+one-time keys are used only for the requested action and are not saved to the
+profile, logged, or echoed back. Existing saved keys migrate automatically as
+owner-only keys, preserving linked forms and their polling.
+Apply the updated Prisma schema and generate the client before starting the new
+bot. Deploy all bot instances together: migration moves existing encrypted keys
+out of the legacy profile field, so older bot versions cannot use them afterward.
 
 To create or retrieve a Tally API key:
 
@@ -494,7 +517,8 @@ profile-saved keys. Generate a 32-byte key as 64 hexadecimal characters with
 `openssl rand -hex 32`, and set the same value on every bot instance without
 quotes. Keep this secret stable; changing it makes existing saved Tally keys
 undecryptable. Without it, users can still enter one-time keys.
-Only routes registered with a saved profile key are polled automatically;
+Only routes registered with a saved profile key are polled automatically,
+without individual approval for each scheduled check;
 one-time-key routes are checked when someone uses the refresh button.
 The legacy server-wide `TALLY_API_KEY` setting is no longer used; remove it from
 the deployment environment and rotate any previously exposed key.

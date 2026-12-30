@@ -571,6 +571,7 @@ model TallyFormRoute {
   tallyFormName    String?
   guildId          String
   credentialUserId String?
+  credentialId     String?
   channelId        String?
   setupChannelId   String?
   setupMessageId   String?
@@ -584,9 +585,40 @@ model TallyFormRoute {
   updatedAt        DateTime @updatedAt
 
   submissions     TallySubmission[]
+  credential      TallyCredential? @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+  refreshRequests TallyRefreshRequest[]
 
   @@unique([tallyFormId, guildId])
   @@index([credentialUserId])
+}
+
+model TallyCredential {
+  id           String   @id @default(cuid())
+  ownerId      String
+  nickname     String
+  encryptedKey String
+  access       String   @default("owner")
+  allowedUsers String[] @default([])
+  routes       TallyFormRoute[]
+  requests     TallyRefreshRequest[]
+
+  @@unique([ownerId, nickname])
+}
+
+model TallyRefreshRequest {
+  id           String   @id @default(cuid())
+  routeId      String
+  credentialId String
+  requesterId  String
+  ownerId      String
+  channelId    String
+  messageId    String?
+  expiresAt    DateTime
+  status       String   @default("pending")
+  route        TallyFormRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  credential   TallyCredential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+
+  @@index([routeId, status])
 }
 
 model TallyGuildSettings {

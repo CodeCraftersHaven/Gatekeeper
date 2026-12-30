@@ -1,163 +1,138 @@
-import crypto from "crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
-import { Prisma, PrismaClient } from "@prisma/client";
-import { prisma as defaultPrisma } from "@gatekeeper/database";
-
-export interface QaPair {
-  key: string;
-  question: string;
-  answer: string;
-}
+import { Prisma, prisma as defaultPrisma, type PrismaClient } from "@gatekeeper/database";
 
 export interface TallyWebhookOptions {
-  prisma?: PrismaClient;
-  defaultSecret?: string;
+    prisma?: PrismaClient;
 }
 
-interface TallyWebhookPayload {
-  data?: {
-    formId?: string;
-    responseId?: string;
-    submissionId?: string;
-    fields?: Array<{ key?: string; label?: string; value?: unknown }>;
-  };
+type JsonRecord = Record<string, unknown>;
+
+function isRecord(value: unknown): value is JsonRecord {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function verifyTallySignature(
-  rawBody: Buffer,
-  signature: string | undefined,
-  timestamp: string | undefined,
-  secret: string
-): boolean {
-  if (!signature || !secret) return false;
+function isValidSignature(rawBody: Buffer, signature: unknown, secret: string): boolean {
+    if (typeof signature !== "string") return false;
+    const expected = Buffer.from(createHmac("sha256", secret).update(rawBody).digest("base64"));
+    const actual = Buffer.from(signature);
+    return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
 
-  const candidates: string[] = [];
-
-  if (timestamp) {
-    const hex = crypto
-      .createHmac("sha256", secret)
-      .update(`${timestamp}.`)
-      .update(rawBody)
-      .digest("hex");
-    candidates.push(`sha256=${hex}`, hex);
-  }
-
-  const base64 = crypto
-    .createHmac("sha256", secret)
-    .update(rawBody)
-    .digest("base64");
-  candidates.push(base64);
-
-  const actualBuf = Buffer.from(signature, "utf8");
-  return candidates.some((expected) => {
-    const expectedBuf = Buffer.from(expected, "utf8");
-    return (
-      actualBuf.length === expectedBuf.length &&
-      crypto.timingSafeEqual(actualBuf, expectedBuf)
+/** Maps option, row and column IDs to the text the respondent saw. */
+function textById(items: unknown): Map<unknown, string> {
+    return new Map(
+        (Array.isArray(items) ? items : []).flatMap((item): [unknown, string][] =>
+            isRecord(item) && typeof item.text === "string" ? [[item.id, item.text]] : [],
+        ),
     );
-  });
 }
 
-function formatAnswer(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (Array.isArray(value)) return value.map(formatAnswer).join(", ");
-  if (typeof value === "object") return JSON.stringify(value) ?? "";
-  return String(value);
+function formatValue(value: unknown, options: Map<unknown, string>): string {
+    if (value === null || value === undefined) return "";
+    if (Array.isArray(value)) return value.map((item) => formatValue(item, options)).join(", ");
+    if (isRecord(value)) {
+        return typeof value.url === "string"
+            ? `[${String(value.name ?? "File")}](${value.url})`
+            : JSON.stringify(value);
+    }
+    return options.get(value) ?? String(value);
 }
 
-const tallyWebhookRoutes: FastifyPluginAsync<TallyWebhookOptions> = async (
-  fastify,
-  opts
-) => {
-  const db = opts.prisma ?? defaultPrisma;
-  const defaultSecret = opts.defaultSecret ?? process.env.TALLY_WEBHOOK_SECRET ?? "";
+function mapFields(fields: unknown[]) {
+    const records = fields.filter(isRecord);
+    const optionKeys = records
+        .filter((field) => Array.isArray(field.options))
+        .map((field) => `${String(field.key)}_`);
 
-  // With prefix "/tally", this listens at POST /tally/webhook
-  fastify.post<{ Body: TallyWebhookPayload }>(
-    "/webhook",
-    { config: { rawBody: true } },
-    async (request, reply) => {
-    if (!request.rawBody) {
-      return reply.code(400).send({ error: "Missing raw request body" });
-    }
+    return records
+        // Checkbox questions are followed by a redundant true/false field per option.
+        .filter((field) =>
+            !(typeof field.value === "boolean" && optionKeys.some((key) => String(field.key).startsWith(key))),
+        )
+        .map((field, index) => {
+            let answer: string;
+            if (field.type === "MATRIX" && isRecord(field.value)) {
+                const rows = textById(field.rows);
+                const columns = textById(field.columns);
+                answer = Object.entries(field.value)
+                    .map(([row, value]) => `${rows.get(row) ?? row}: ${formatValue(value, columns) || "_No answer_"}`)
+                    .join("\n");
+            } else {
+                answer = formatValue(field.value, textById(field.options));
+            }
 
-    const rawBody = Buffer.isBuffer(request.rawBody)
-      ? request.rawBody
-      : Buffer.from(request.rawBody);
-    const parsed = request.body;
-    const sig =
-      (request.headers["x-tally-signature"] as string | undefined) ??
-      (request.headers["tally-signature"] as string | undefined);
-    const timestamp =
-      (request.headers["x-tally-timestamp"] as string | undefined) ??
-      (request.headers["tally-timestamp"] as string | undefined);
-
-    const tallyFormId = parsed.data?.formId;
-    const submissionId = parsed.data?.responseId ?? parsed.data?.submissionId;
-
-    if (
-      typeof tallyFormId !== "string" ||
-      !tallyFormId ||
-      typeof submissionId !== "string" ||
-      !submissionId
-    ) {
-      return reply.code(400).send({ error: "Missing formId or submissionId" });
-    }
-
-    const routes = await db.tallyFormRoute.findMany({
-      where: { tallyFormId },
-    });
-
-    if (routes.length === 0) {
-      return reply.code(202).send({ status: "unmapped" });
-    }
-
-    const verifiedRoutes = routes.filter((route) =>
-      verifyTallySignature(rawBody, sig, timestamp, route.webhookSecret ?? defaultSecret)
-    );
-    if (verifiedRoutes.length === 0) {
-      return reply.code(401).send({ error: "Invalid signature" });
-    }
-
-    const fields: unknown[] = Array.isArray(parsed.data?.fields) ? parsed.data.fields : [];
-    const qa: QaPair[] = fields.flatMap((field, i) => {
-      if (typeof field !== "object" || field === null) return [];
-      const value = field as Record<string, unknown>;
-
-      return [{
-        key: typeof value.key === "string" ? value.key : `q_${i}`,
-        question: typeof value.label === "string" ? value.label : `Question ${i + 1}`,
-        answer: formatAnswer(value.value),
-      }];
-    });
-
-    let queued = 0;
-    for (const route of verifiedRoutes) {
-      try {
-        await db.tallySubmission.create({
-          data: {
-            tallyFormRouteId: route.id,
-            submissionId,
-            qaJson: qa as unknown as Prisma.InputJsonValue,
-            pageSize: route.defaultPageSize,
-            deliveryStatus: "pending",
-          },
+            return {
+                key: typeof field.key === "string" ? field.key : `q_${index}`,
+                question: typeof field.label === "string" && field.label ? field.label : `Question ${index + 1}`,
+                answer,
+            };
         });
-        queued += 1;
-      } catch (err) {
-        if (
-          err instanceof Prisma.PrismaClientKnownRequestError &&
-          err.code === "P2002"
-        ) {
-          continue;
-        }
-        throw err;
-      }
-    }
+}
 
-    return reply.code(200).send({ ok: true, queued });
-    },
-  );
+const tallyWebhookRoutes: FastifyPluginAsync<TallyWebhookOptions> = async (fastify, opts) => {
+    const db = opts.prisma ?? defaultPrisma;
+
+    fastify.post<{ Params: { routeId: string } }>(
+        "/webhook/:routeId",
+        { config: { rawBody: true } },
+        async (request, reply) => {
+            const route = await db.tallyFormRoute.findUnique({ where: { id: request.params.routeId } });
+            // Success stops Tally retrying a webhook left behind by a removed form.
+            if (!route) return { status: "ignored" };
+
+            if (
+                !route.webhookSecret ||
+                !request.rawBody ||
+                !isValidSignature(
+                    Buffer.from(request.rawBody),
+                    request.headers["tally-signature"],
+                    route.webhookSecret,
+                )
+            ) {
+                return reply.code(401).send({ error: "Invalid signature" });
+            }
+
+            const body = isRecord(request.body) ? request.body : {};
+            if (body.eventType !== "FORM_RESPONSE") return { status: "ignored" };
+
+            const data = isRecord(body.data) ? body.data : {};
+            if (
+                data.formId !== route.tallyFormId ||
+                typeof data.submissionId !== "string" ||
+                !data.submissionId ||
+                !Array.isArray(data.fields)
+            ) {
+                return reply.code(400).send({ error: "Invalid form response" });
+            }
+
+            try {
+                await db.tallySubmission.create({
+                    data: {
+                        tallyFormRouteId: route.id,
+                        submissionId: data.submissionId,
+                        qaJson: mapFields(data.fields),
+                        pageSize: route.defaultPageSize,
+                        deliveryStatus: "pending",
+                    },
+                });
+            } catch (error) {
+                if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+                    return { status: "duplicate" };
+                }
+                throw error;
+            }
+
+            try {
+                await db.$executeRaw`SELECT pg_notify('tally_submission', '')`;
+            } catch (error) {
+                // The response is stored, so the bot's queue poll still delivers it.
+                request.log.warn({ error }, "Could not notify the bot of a Tally response");
+            }
+
+            return { status: "queued" };
+        },
+    );
 };
 
 export default tallyWebhookRoutes;
