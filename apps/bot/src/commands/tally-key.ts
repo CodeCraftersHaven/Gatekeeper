@@ -2,6 +2,8 @@ import { commandModule, CommandType } from "@sern/handler";
 import { ApplicationCommandOptionType, MessageFlags } from "discord.js";
 import {
     buildTallyApiKeyModal,
+    fetchTallyPlan,
+    getSavedTallyApiKey,
     migrateLegacyTallyKey,
     removeSavedTallyApiKey,
     tallyCredentialChoices,
@@ -79,6 +81,20 @@ export default commandModule({
             ],
         },
         {
+            name: "pro",
+            description: "Turn Tally Pro features on or off for a saved key.",
+            type: ApplicationCommandOptionType.Subcommand,
+            options: [
+                credentialOption,
+                {
+                    name: "enabled",
+                    description: "Use Pro features with this key",
+                    type: ApplicationCommandOptionType.Boolean,
+                    required: true,
+                },
+            ],
+        },
+        {
             name: "remove",
             description: "Delete one of your saved API keys.",
             type: ApplicationCommandOptionType.Subcommand,
@@ -115,6 +131,30 @@ export default commandModule({
         }
 
         await migrateLegacyTallyKey(prisma, ctx.user.id);
+        if (subcommand === "pro") {
+            const id = ctx.options.getString("key", true);
+            const enabled = ctx.options.getBoolean("enabled", true);
+            await ctx.interaction.deferReply({ flags: MessageFlags.Ephemeral });
+            const credential = await prisma.tallyCredential.findFirst({ where: { id, ownerId: ctx.user.id } });
+            if (!credential) return ctx.interaction.editReply("That saved key was not found in your profile.");
+            if (enabled) {
+                try {
+                    const apiKey = await getSavedTallyApiKey(prisma, credential.id);
+                    if (!apiKey || await fetchTallyPlan(apiKey) === "FREE") {
+                        return ctx.interaction.editReply("That key's Tally account is on the free plan.");
+                    }
+                } catch (error) {
+                    const reason = error instanceof Error ? error.message : "Unknown Tally error";
+                    return ctx.interaction.editReply(`I couldn't check that key's plan: ${reason}`);
+                }
+            }
+            await prisma.tallyCredential.update({ where: { id }, data: { proEnabled: enabled } });
+            return ctx.interaction.editReply(
+                enabled
+                    ? "Pro features are on for this key. Turn them on per form with `/tally pro`."
+                    : "Pro features are off for this key.",
+            );
+        }
         if (subcommand === "remove") {
             const removed = await removeSavedTallyApiKey(prisma, ctx.user.id, ctx.options.getString("key", true));
             return ctx.reply({

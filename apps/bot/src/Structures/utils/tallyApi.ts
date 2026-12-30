@@ -20,6 +20,7 @@ export interface TallySubmission {
     id: string;
     formId: string;
     submittedAt: string;
+    isCompleted?: boolean;
     responses: TallyResponse[];
 }
 
@@ -44,7 +45,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null;
 }
 
-async function requestTally(
+export async function requestTally(
     path: string,
     apiKey: string,
     method = "GET",
@@ -195,7 +196,13 @@ function parseSubmissionsPage(value: unknown): TallySubmissionsPage {
             })
             : [];
 
-        return { id: item.id, formId: item.formId, submittedAt: item.submittedAt, responses };
+        return {
+            id: item.id,
+            formId: item.formId,
+            submittedAt: item.submittedAt,
+            ...(typeof item.isCompleted === "boolean" ? { isCompleted: item.isCompleted } : {}),
+            responses,
+        };
     });
 
     if (typeof value.hasMore !== "boolean") {
@@ -210,6 +217,7 @@ export async function fetchTallySubmissions(
     formId: string,
     startDate: Date,
     endDate: Date,
+    filter: "completed" | "partial" = "completed",
 ): Promise<{ questions: TallyQuestion[]; submissions: TallySubmission[] }> {
     const questions = new Map<string, TallyQuestion>();
     const submissions: TallySubmission[] = [];
@@ -218,7 +226,7 @@ export async function fetchTallySubmissions(
 
     while (hasMore) {
         const query = new URLSearchParams({
-            filter: "completed",
+            filter,
             limit: "500",
             page: String(page),
             startDate: startDate.toISOString(),

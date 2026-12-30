@@ -4,6 +4,7 @@ import {
     isTallyUnauthorizedError,
     saveTallyApiKey,
     TALLY_API_KEY_INSTRUCTIONS,
+    tallyKeyProPrompt,
 } from "#utils";
 
 export default commandModule({
@@ -33,7 +34,7 @@ export default commandModule({
         }
         await ctx.deferReply({ flags: MessageFlags.Ephemeral });
         try {
-            await saveTallyApiKey(
+            const credentialId = await saveTallyApiKey(
                 prisma,
                 {
                     id: ctx.user.id,
@@ -45,9 +46,11 @@ export default commandModule({
                 access,
                 memberId === "none" ? [] : [memberId],
             );
-            return ctx.editReply(
-                "Your Tally API key was validated and saved encrypted in your profile. It will never be shown again. Use `/tally-key manage` to change access.",
-            );
+            const prompt = await tallyKeyProPrompt(apiKey, credentialId);
+            return ctx.editReply({
+                content: `Your Tally API key was validated and saved encrypted in your profile. It will never be shown again. Use \`/tally-key manage\` to change access.${prompt ? `\n\n${prompt.text}` : ""}`,
+                components: prompt?.components ?? [],
+            });
         } catch (error) {
             const reason = error instanceof Error ? error.message : "Unknown Tally error";
             const instructions = isTallyUnauthorizedError(error)

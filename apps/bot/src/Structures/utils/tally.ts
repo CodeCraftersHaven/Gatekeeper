@@ -15,7 +15,9 @@ import { env } from "@gatekeeper/config";
 import { Prisma, type PrismaClient } from "@gatekeeper/database";
 import { connectTallyWebhook } from "./tallyWebhooks.js";
 import { getSavedTallyApiKey, migrateLegacyTallyKey } from "./tallyCredentials.js";
+import { createTallyClient } from "./tallyClient.js";
 import {
+    TallyApiError,
     fetchTallyFormDetails,
     fetchTallySubmissions,
     type TallyQuestion,
@@ -54,6 +56,10 @@ function getPageSize(value: number): number {
     return Math.min(3, Math.max(1, Math.floor(value) || 1));
 }
 
+function isUnknownMessage(error: unknown): boolean {
+    return typeof error === "object" && error !== null && "code" in error && error.code === 10008;
+}
+
 export function buildTallyPaginator(
     input: {
         id: string;
@@ -62,6 +68,7 @@ export function buildTallyPaginator(
         pageSize: number;
         tallyFormName: string;
         tallyFormId: string;
+        isPartial?: boolean;
     },
     requestedPage: number,
 ) {
@@ -73,7 +80,7 @@ export function buildTallyPaginator(
         .setAccentColor(0x5865f2)
         .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
-                `## ${clip(input.tallyFormName, 100)}\nForm: \`${clip(input.tallyFormId, 100)}\` • Submission: \`${clip(input.submissionId, 100)}\``,
+                `## ${clip(input.tallyFormName, 100)}\nForm: \`${clip(input.tallyFormId, 100)}\` • Submission: \`${clip(input.submissionId, 100)}\`${input.isPartial ? "\n⏳ **Unfinished** — this response hasn't been submitted yet." : ""}`,
             ),
         );
 
@@ -166,12 +173,7 @@ export async function publishTallySetupPanel(
         try {
             existingMessage = await channel.messages.fetch(route.setupMessageId);
         } catch (error) {
-            const isUnknownMessage =
-                typeof error === "object" &&
-                error !== null &&
-                "code" in error &&
-                error.code === 10008;
-            if (!isUnknownMessage) throw error;
+            if (!isUnknownMessage(error)) throw error;
         }
 
         if (existingMessage) {
@@ -243,6 +245,9 @@ export async function registerTallyForm(
             tallyFormName: formDetails.name,
             credentialUserId: input.credentialUserId,
             credentialId: input.credentialId,
+            // Pro consent is asked again each time a form is set up.
+            proEnabled: false,
+            partialsSince: null,
             ...(!existingRoute?.syncInitialized
                 ? { syncInitialized: true, lastSyncAt: baselineAt }
                 : {}),
@@ -339,6 +344,96 @@ function mapTallyAnswers(
     });
 }
 
+const PARTIAL_LOOKBACK_MS = 7 * 24 * 60 * 60_000;
+const PARTIAL_RECHECK_LIMIT = 10;
+
+/**
+ * Stores a response once. An unfinished one is updated as the respondent continues and
+ * replaced when completed; a completed one is never changed back. Returns true if anything changed.
+ */
+export async function storeTallyResponse(
+    prisma: PrismaClient,
+    route: { id: string; defaultPageSize: number },
+    submissionId: string,
+    qa: QaPair[],
+    isPartial: boolean,
+): Promise<boolean> {
+    const qaJson = qa as unknown as Prisma.InputJsonValue;
+    try {
+        await prisma.tallySubmission.create({
+            data: {
+                tallyFormRouteId: route.id,
+                submissionId,
+                qaJson,
+                isPartial,
+                pageSize: route.defaultPageSize,
+                deliveryStatus: "pending",
+            },
+        });
+        return true;
+    } catch (error) {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+    }
+
+    const existing = await prisma.tallySubmission.findUnique({
+        where: { tallyFormRouteId_submissionId: { tallyFormRouteId: route.id, submissionId } },
+        select: { id: true, isPartial: true, qaJson: true },
+    });
+    // Postgres reorders JSON keys, so compare the values rather than the serialized objects.
+    const answers = (value: unknown) => JSON.stringify(getQaPairs(value));
+    if (!existing?.isPartial || (isPartial && answers(existing.qaJson) === answers(qa))) return false;
+
+    const updated = await prisma.tallySubmission.updateMany({
+        where: { id: existing.id, isPartial: true },
+        data: { qaJson, isPartial, deliveryStatus: "pending", deliveryStartedAt: null },
+    });
+    return updated.count > 0;
+}
+
+async function syncPartialResponses(
+    prisma: PrismaClient,
+    route: { id: string; tallyFormId: string; defaultPageSize: number; partialsSince: Date },
+    apiKey: string,
+    now: Date,
+    completedIds: Set<string>,
+): Promise<number> {
+    const windowStart = new Date(now.getTime() - PARTIAL_LOOKBACK_MS);
+    const since = route.partialsSince > windowStart ? route.partialsSince : windowStart;
+    const page = await fetchTallySubmissions(apiKey, route.tallyFormId, since, now, "partial");
+
+    let fetched = 0;
+    for (const submission of page.submissions) {
+        if (submission.formId !== route.tallyFormId || submission.responses.length === 0) continue;
+        if (completedIds.has(submission.id)) continue;
+        if (await storeTallyResponse(prisma, route, submission.id, mapTallyAnswers(submission, page.questions), true)) {
+            fetched += 1;
+        }
+    }
+
+    // Ones no longer listed as unfinished may have been completed since.
+    const listed = new Set([...completedIds, ...page.submissions.map((submission) => submission.id)]);
+    const stored = await prisma.tallySubmission.findMany({
+        where: { tallyFormRouteId: route.id, isPartial: true, createdAt: { gt: since } },
+        select: { submissionId: true },
+    });
+    const client = createTallyClient(apiKey);
+    for (const { submissionId } of stored.filter((item) => !listed.has(item.submissionId)).slice(0, PARTIAL_RECHECK_LIMIT)) {
+        let detail;
+        try {
+            detail = await client.getSubmission(route.tallyFormId, submissionId);
+        } catch (error) {
+            if (error instanceof TallyApiError && error.status === 404) continue;
+            throw error;
+        }
+        const submission = detail.submission as unknown as TallyApiSubmission;
+        if (!submission.isCompleted) continue;
+        const qa = mapTallyAnswers(submission, detail.questions as unknown as TallyQuestion[]);
+        if (await storeTallyResponse(prisma, route, submissionId, qa, false)) fetched += 1;
+    }
+
+    return fetched;
+}
+
 async function syncTallyRoute(prisma: PrismaClient, routeId: string, apiKey: string) {
     const syncStartedAt = new Date();
     const claim = await prisma.tallyFormRoute.updateMany({
@@ -356,7 +451,10 @@ async function syncTallyRoute(prisma: PrismaClient, routeId: string, apiKey: str
     }
 
     try {
-        const route = await prisma.tallyFormRoute.findUnique({ where: { id: routeId } });
+        const route = await prisma.tallyFormRoute.findUnique({
+            where: { id: routeId },
+            include: { credential: { select: { proEnabled: true } } },
+        });
         if (!route) throw new Error(`Tally form route ${routeId} no longer exists`);
 
         const formDetails = route.tallyFormName
@@ -396,25 +494,24 @@ async function syncTallyRoute(prisma: PrismaClient, routeId: string, apiKey: str
                 );
             }
 
+            const qa = mapTallyAnswers(submission, page.questions);
+            if (await storeTallyResponse(prisma, route, submission.id, qa, false)) fetched += 1;
+        }
+
+        // A failure here (such as a lapsed plan) must not hold back completed responses.
+        let partialError: string | null = null;
+        // One-time-key routes have no credential; their consent is on the route alone.
+        if (route.proEnabled && route.partialsSince && (route.credential?.proEnabled ?? true)) {
             try {
-                await prisma.tallySubmission.create({
-                    data: {
-                        tallyFormRouteId: route.id,
-                        submissionId: submission.id,
-                        qaJson: mapTallyAnswers(submission, page.questions) as unknown as Prisma.InputJsonValue,
-                        pageSize: route.defaultPageSize,
-                        deliveryStatus: "pending",
-                    },
-                });
-                fetched += 1;
+                fetched += await syncPartialResponses(
+                    prisma,
+                    { ...route, partialsSince: route.partialsSince },
+                    apiKey,
+                    syncStartedAt,
+                    new Set(submissions.map((submission) => submission.id)),
+                );
             } catch (error) {
-                if (
-                    error instanceof Prisma.PrismaClientKnownRequestError &&
-                    error.code === "P2002"
-                ) {
-                    continue;
-                }
-                throw error;
+                partialError = (error instanceof Error ? error.message : String(error)).slice(0, 1_000);
             }
         }
 
@@ -424,7 +521,7 @@ async function syncTallyRoute(prisma: PrismaClient, routeId: string, apiKey: str
                 ...(formDetails ? { tallyFormName: formDetails.name } : {}),
                 lastSyncAt: syncStartedAt,
                 syncStartedAt: null,
-                syncError: null,
+                syncError: partialError,
             },
         });
         return { busy: false, initialized: false, fetched };
@@ -500,19 +597,6 @@ async function processTallyQueue(client: Client, prisma: PrismaClient, routeId?:
             if (claim.count === 0) continue;
 
             try {
-                if (submission.discordMessageId) {
-                    await prisma.tallySubmission.update({
-                        where: { id: submission.id },
-                        data: {
-                            deliveryStatus: "delivered",
-                            deliveryStartedAt: null,
-                            deliveryError: null,
-                        },
-                    });
-                    delivered += 1;
-                    continue;
-                }
-
                 const defaultChannel = submission.tallyFormRoute.channelId
                     ? null
                     : await prisma.tallyGuildSettings.findUnique({
@@ -538,17 +622,33 @@ async function processTallyQueue(client: Client, prisma: PrismaClient, routeId?:
                     tallyFormId: submission.tallyFormRoute.tallyFormId,
                     tallyFormName: submission.tallyFormRoute.tallyFormName ?? "Tally form response",
                 }, submission.currentPage);
-                const message = await channel.send({
+                const content = {
                     flags: payload.flags,
                     components: payload.components,
                     allowedMentions: payload.allowedMentions,
-                });
+                };
+
+                // An already posted response (an unfinished one that changed) is edited in place.
+                let messageId = submission.discordMessageId;
+                if (messageId) {
+                    try {
+                        await channel.messages.edit(messageId, content);
+                    } catch (error) {
+                        if (!isUnknownMessage(error)) throw error;
+                        // Don't repost a deleted unfinished response, but do post its completion.
+                        if (!submission.isPartial) messageId = null;
+                    }
+                }
+                messageId ??= (await channel.send(content)).id;
 
                 await prisma.tallySubmission.update({
                     where: { id: submission.id },
+                    data: { discordMessageId: messageId, currentPage: payload.page },
+                });
+                // Stays pending if the answers changed while this was being sent.
+                await prisma.tallySubmission.updateMany({
+                    where: { id: submission.id, deliveryStatus: "processing" },
                     data: {
-                        discordMessageId: message.id,
-                        currentPage: payload.page,
                         deliveryStatus: "delivered",
                         deliveryStartedAt: null,
                         deliveryError: null,

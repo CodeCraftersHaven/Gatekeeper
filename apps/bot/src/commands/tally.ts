@@ -13,6 +13,7 @@ import {
     publishTallySetupPanel,
     registerTallyForm,
     tallyCredentialChoices,
+    tallyFormProPrompt,
 } from "#utils";
 import { IntegrationContextType, publishConfig } from "#plugins";
 
@@ -115,6 +116,20 @@ export default commandModule({
                             return ctx.respond(await tallyCredentialChoices(prisma, ctx.user.id, ctx.options.getFocused()));
                         },
                     },
+                },
+            ],
+        },
+        {
+            name: "pro",
+            description: "Turn Pro features on or off for a form using your saved key.",
+            type: ApplicationCommandOptionType.Subcommand,
+            options: [
+                formRemoveOption,
+                {
+                    name: "enabled",
+                    description: "Use Pro features for this form",
+                    type: ApplicationCommandOptionType.Boolean,
+                    required: true,
                 },
             ],
         },
@@ -308,9 +323,37 @@ export default commandModule({
             const destination = channel
                 ? `Form \`${formId}\` will post submissions in <#${channel.id}>.`
                 : `Form \`${formId}\` is registered and will use the server default channel.`;
-            return ctx.interaction.editReply(
-                `${destination} ${registration.webhookNote} Your saved API key was used; it remains encrypted in your profile and cannot be viewed here.`,
-            );
+            const prompt = await tallyFormProPrompt(prisma, apiKey, route);
+            return ctx.interaction.editReply({
+                content: `${destination} ${registration.webhookNote} Your saved API key was used; it remains encrypted in your profile and cannot be viewed here.${prompt ? `\n\n${prompt.text}` : ""}`,
+                components: prompt?.components ?? [],
+            });
+        }
+
+        if (subcommand === "pro") {
+            const formId = ctx.options.getString("form_id", true).trim();
+            const enabled = ctx.options.getBoolean("enabled", true);
+            const route = await prisma.tallyFormRoute.findUnique({
+                where: { tallyFormId_guildId: { tallyFormId: formId, guildId } },
+                include: { credential: { select: { ownerId: true, proEnabled: true } } },
+            });
+            let content: string;
+            if (!route) {
+                content = `Form \`${formId}\` is not tracked in this server.`;
+            } else if (route.credential?.ownerId !== ctx.user.id) {
+                content = "Only the owner of the form's saved key can change this. For a one-time-key form, run `/tally set-form` again.";
+            } else if (enabled && !route.credential.proEnabled) {
+                content = "Turn on Pro features for that key first with `/tally-key pro`.";
+            } else {
+                await prisma.tallyFormRoute.update({
+                    where: { id: route.id },
+                    data: { proEnabled: enabled, partialsSince: enabled ? new Date() : null },
+                });
+                content = enabled
+                    ? `Pro features are on for \`${formId}\`. Unfinished responses need **Partial submissions** enabled in the form's Tally settings.`
+                    : `Pro features are off for \`${formId}\`.`;
+            }
+            return ctx.reply({ content, flags: MessageFlags.Ephemeral });
         }
 
         if (subcommand === "remove-form" || (ctx.options.getSubcommandGroup(false) === "form" && subcommand === "remove")) {

@@ -523,6 +523,39 @@ one-time-key routes are checked when someone uses the refresh button.
 The legacy server-wide `TALLY_API_KEY` setting is no longer used; remove it from
 the deployment environment and rotate any previously exposed key.
 
+#### Tally Pro and Business features
+
+Keys on a paid Tally plan (read from `GET /users/me`) are asked whether to use
+Pro features when saved, and again for each form. Change either choice later
+with `/tally-key pro` or `/tally pro`. Both must be on.
+
+- **Unfinished responses** post to the form's channel marked *Unfinished*, and
+  the same message updates as answers change or the response is completed.
+  Enable **Partial submissions** in the form's Tally settings. Tally sends no
+  webhook for these, so saved-key forms are checked about once a minute and
+  one-time-key forms only on **Refresh**. Unfinished responses are followed for
+  seven days.
+- `/tally-insights dropoff|analytics` shows per-question drop-off totals and
+  visit, completion and audience figures. It needs a saved key, access to the
+  form's channel, and permission to use that key.
+- `/tally-account workspace|folder|team` manages workspaces, folders, members
+  and invites with your own key only. Destructive actions ask for confirmation.
+
+`tallyClient.ts` has a typed method for every endpoint. Its types in
+`tallyOpenApi.ts` are generated with `openapi-typescript` from
+https://developers.tally.so/api-reference/openapi.json.
+
+#### Staying current with Tally
+
+Set `TALLY_UPDATES_USER_ID` to one Discord user ID. The bot checks Tally's
+changelog feed hourly and DMs that user new or edited entries. Leave it unset to
+turn this off.
+
+The **Update Tally API types** workflow runs daily. When the spec changes it
+regenerates the types, type-checks the bot and opens a pull request. Enable
+*Settings → Actions → General → Allow GitHub Actions to create and approve pull
+requests* for it to work. Run `npm run tally:types` to regenerate locally.
+
 ### Premium and YouTube Upload Alerts
 
 Users can configure one YouTube upload alert in one server with:

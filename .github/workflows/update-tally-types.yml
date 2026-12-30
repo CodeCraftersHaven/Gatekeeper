@@ -1,0 +1,88 @@
+name: Update Tally API types
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency: update-tally-types
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      BRANCH: automation/tally-api-types
+      TYPES: apps/bot/src/Structures/utils/tallyOpenApi.ts
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Regenerate types
+        run: npm run tally:types
+
+      - name: Look for changes
+        id: diff
+        run: |
+          if git diff --quiet -- "$TYPES"; then exit 0; fi
+          # Skip if the open pull request already holds exactly these types.
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[]')" ] &&
+             git fetch origin "$BRANCH" && git diff --quiet FETCH_HEAD -- "$TYPES"; then
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Type-check the bot against the new types
+        id: check
+        if: steps.diff.outputs.changed
+        continue-on-error: true
+        run: |
+          npm ci
+          # Placeholder settings: the build only needs them to exist.
+          grep -oP "^\s+'\K[A-Z_]+(?=')" packages/config/src/constants.ts | sed 's/$/=ci/' > .env
+          echo "NODE_ENV=development" >> .env
+          echo "DATABASE_URL=postgresql://ci:ci@localhost:5432/ci" >> .env
+          npm run config:build
+          npm run types:build
+          npm run canvas:build
+          npm run database:generate
+          npm run database:build
+          npm exec --workspace=@gatekeeper/bot -- tsc --noEmit
+
+      - name: Open or update the pull request
+        if: steps.diff.outputs.changed
+        env:
+          CHECK: ${{ steps.check.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add "$TYPES"
+          git commit -m "chore(tally): update API types"
+          git push --force origin "$BRANCH"
+
+          if [ "$CHECK" = "success" ]; then
+            result="The bot still type-checks against the new types."
+          else
+            result="**The type check or its build failed.** See the run log before merging."
+          fi
+          printf '%s\n' \
+            "Tally's OpenAPI spec changed. $result" \
+            "" \
+            "- Changelog: https://developers.tally.so/api-reference/changelog" \
+            "- Run: $RUN_URL" \
+            "" \
+            "New endpoints and behaviour changes still need to be handled in code." > "$RUNNER_TEMP/body.md"
+
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[]')" ]; then
+            gh pr edit "$BRANCH" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --head "$BRANCH" --base "$GITHUB_REF_NAME" --title "Update Tally API types" --body-file "$RUNNER_TEMP/body.md"
+          fi

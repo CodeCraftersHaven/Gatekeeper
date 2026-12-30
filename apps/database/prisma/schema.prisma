@@ -577,6 +577,8 @@ model TallyFormRoute {
   setupMessageId   String?
   defaultPageSize  Int      @default(3)
   webhookSecret    String?  // optional per-form secret override
+  proEnabled       Boolean  @default(false)
+  partialsSince    DateTime?
   lastSyncAt       DateTime?
   syncStartedAt    DateTime?
   syncInitialized  Boolean  @default(false)
@@ -599,6 +601,7 @@ model TallyCredential {
   encryptedKey String
   access       String   @default("owner")
   allowedUsers String[] @default([])
+  proEnabled   Boolean  @default(false)
   routes       TallyFormRoute[]
   requests     TallyRefreshRequest[]
 
@@ -626,11 +629,17 @@ model TallyGuildSettings {
   defaultChannelId String?
 }
 
+model TallyApiUpdate {
+  key       String   @id
+  createdAt DateTime @default(now())
+}
+
 model TallySubmission {
   id                 String         @id @default(cuid())
   tallyFormRouteId   String
   submissionId       String
   qaJson             Json
+  isPartial          Boolean        @default(false)
   discordMessageId   String?
   currentPage        Int            @default(0)
   pageSize           Int            @default(3)

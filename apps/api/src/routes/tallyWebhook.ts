@@ -106,21 +106,27 @@ const tallyWebhookRoutes: FastifyPluginAsync<TallyWebhookOptions> = async (fasti
                 return reply.code(400).send({ error: "Invalid form response" });
             }
 
+            const qaJson = mapFields(data.fields);
             try {
                 await db.tallySubmission.create({
                     data: {
                         tallyFormRouteId: route.id,
                         submissionId: data.submissionId,
-                        qaJson: mapFields(data.fields),
+                        qaJson,
                         pageSize: route.defaultPageSize,
                         deliveryStatus: "pending",
                     },
                 });
             } catch (error) {
-                if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-                    return { status: "duplicate" };
+                if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) {
+                    throw error;
                 }
-                throw error;
+                // The bot may already hold this response as unfinished; it is complete now.
+                const completed = await db.tallySubmission.updateMany({
+                    where: { tallyFormRouteId: route.id, submissionId: data.submissionId, isPartial: true },
+                    data: { qaJson, isPartial: false, deliveryStatus: "pending", deliveryStartedAt: null },
+                });
+                if (completed.count === 0) return { status: "duplicate" };
             }
 
             try {

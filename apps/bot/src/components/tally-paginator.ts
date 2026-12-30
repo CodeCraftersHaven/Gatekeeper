@@ -20,7 +20,6 @@ export default commandModule({
         });
         if (
             !submission ||
-            submission.deliveryStatus !== "delivered" ||
             submission.discordMessageId !== ctx.message.id ||
             submission.tallyFormRoute.guildId !== ctx.guildId
         ) {

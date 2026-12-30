@@ -2,6 +2,7 @@ import { commandModule, CommandType } from "@sern/handler";
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from "discord.js";
 import {
     buildTallyApiKeyModal,
+    canUseTallyCredential,
     getSavedTallyApiKey,
     isTallyUnauthorizedError,
     migrateLegacyTallyKey,
@@ -32,10 +33,7 @@ export default commandModule({
             return ctx.showModal(buildTallyApiKeyModal(`tally-refresh-key/${route.id}`, "One-time Tally refresh key"));
         }
 
-        const authorized = credential.ownerId === ctx.user.id ||
-            credential.access === "everyone" ||
-            (credential.access === "members" && credential.allowedUsers.includes(ctx.user.id));
-        if (!authorized) {
+        if (!canUseTallyCredential(credential, ctx.user.id)) {
             await ctx.deferReply({ flags: MessageFlags.Ephemeral });
             if (!ctx.channel || !("send" in ctx.channel)) {
                 return ctx.editReply("I couldn't post an approval request in this channel.");

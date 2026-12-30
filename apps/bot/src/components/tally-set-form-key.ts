@@ -4,6 +4,7 @@ import {
     consumePendingFormSetup,
     publishTallySetupPanel,
     registerTallyForm,
+    tallyFormProPrompt,
 } from "#utils";
 
 export default commandModule({
@@ -52,8 +53,10 @@ export default commandModule({
             );
         }
 
-        return ctx.editReply(
-            `Form \`${setup.formId}\` is registered. ${registration.webhookNote} Your API key was used only for setup; it was not saved, logged, or displayed back to users. Refreshes will ask for a key each time unless you save one with \`/tally-key save\`.`,
-        );
+        const prompt = await tallyFormProPrompt(prisma, apiKey, registration.route);
+        return ctx.editReply({
+            content: `Form \`${setup.formId}\` is registered. ${registration.webhookNote} Your API key was used only for setup; it was not saved, logged, or displayed back to users. Refreshes will ask for a key each time unless you save one with \`/tally-key save\`.${prompt ? `\n\n${prompt.text} With a one-time key, unfinished responses appear only when you refresh.` : ""}`,
+            components: prompt?.components ?? [],
+        });
     },
 });

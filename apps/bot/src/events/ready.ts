@@ -1,6 +1,6 @@
 import { eventModule, EventType, Service } from "@sern/handler";
 import { ActivityType, Events, PresenceUpdateStatus } from "discord.js";
-import { channelUpdater, startStreamWatcher, startTallySubmissionWorker, startYoutubeUploadWatcher } from "#utils";
+import { channelUpdater, startStreamWatcher, startTallySubmissionWorker, startTallyUpdateWatcher, startYoutubeUploadWatcher } from "#utils";
 import type { Gatekeeper } from "#Gatekeeper";
 
 export default eventModule({
@@ -142,6 +142,7 @@ export default eventModule({
     if (shardId === 0) {
       startStreamWatcher(client, prisma);
       startYoutubeUploadWatcher(client, prisma);
+      startTallyUpdateWatcher(client, prisma);
       console.log(`[Shard #${shardId}] Primary shard initialized background workers.`);
     }
   },

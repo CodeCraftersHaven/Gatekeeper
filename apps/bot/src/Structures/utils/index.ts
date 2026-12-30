@@ -34,3 +34,8 @@ export * from './tally.js';
 export * from './tallyApi.js';
 export * from './tallyCredentials.js';
 export * from './tallyWebhooks.js';
+export * from './tallyClient.js';
+export * from './tallyPro.js';
+export * from './tallyInsights.js';
+export * from './tallyAccount.js';
+export * from './tallyUpdates.js';

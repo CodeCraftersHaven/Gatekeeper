@@ -135,21 +135,22 @@ export async function saveTallyApiKey(
     nickname: string,
     access: "owner" | "members" | "everyone",
     allowedUsers: string[],
-): Promise<void> {
+): Promise<string> {
     const normalizedKey = apiKey.trim();
     getEncryptionKey();
     await verifyTallyApiKey(normalizedKey);
     const encrypted = encryptTallyApiKey(normalizedKey);
 
-    await prisma.$transaction(async (tx) => {
+    return prisma.$transaction(async (tx) => {
         await tx.user.upsert({
             where: { id: profile.id },
             update: {},
             create: profile,
         });
-        await tx.tallyCredential.create({
+        const credential = await tx.tallyCredential.create({
             data: { ownerId: profile.id, nickname, encryptedKey: encrypted, access, allowedUsers },
         });
+        return credential.id;
     });
 }
 
@@ -166,7 +167,7 @@ export async function removeSavedTallyApiKey(
         if (!credential) return 0;
         await tx.tallyFormRoute.updateMany({
             where: { credentialId: credential.id },
-            data: { credentialId: null, credentialUserId: null },
+            data: { credentialId: null, credentialUserId: null, proEnabled: false },
         });
         return (await tx.tallyCredential.deleteMany({
             where: { id: credential.id, ownerId: userId },

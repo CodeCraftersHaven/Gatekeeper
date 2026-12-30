@@ -25,6 +25,8 @@ export const OPTIONAL_CONFIG_KEYS = [
     'STRIPE_PAYMENT_LINK_URL',
     'STRIPE_PREMIUM_PRICE_ID',
     'TALLY_ENCRYPTION_KEY',
+    'TALLY_UPDATES_USER_ID',
+    'PULLS_URL'
 ] as const;
 
 export type ConfigKey = (typeof CONFIG_KEYS)[number];

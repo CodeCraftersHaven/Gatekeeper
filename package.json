@@ -18,6 +18,7 @@
     "bot:start": "npm exec --workspace=@gatekeeper/bot -- node .",
     "database:build": "npm run build --workspace=@gatekeeper/database",
     "database:generate": "npm exec --workspace=@gatekeeper/database -- prisma generate",
+    "tally:types": "sh scripts/update-tally-types.sh",
     "database:db-push": "npm exec --workspace=@gatekeeper/database -- prisma db push",
     "dash:dev": "npm run dev --workspace=@gatekeeper/dash",
     "dash:build": "npm run build --workspace=@gatekeeper/dash",
