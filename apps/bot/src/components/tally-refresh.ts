@@ -3,7 +3,9 @@ import { MessageFlags } from "discord.js";
 import {
     buildTallyApiKeyModal,
     getSavedTallyApiKey,
+    isTallyUnauthorizedError,
     refreshTallyForm,
+    TALLY_API_KEY_INSTRUCTIONS,
 } from "#utils";
 
 export default commandModule({
@@ -95,7 +97,11 @@ export default commandModule({
             );
         } catch (error) {
             console.error(`[Tally] Manual refresh failed for form route ${route.id}:`, error);
-            return ctx.editReply("The refresh failed. Please try again later; the bot logged the error.");
+            const reason = error instanceof Error ? error.message : "Unknown Tally error";
+            const instructions = isTallyUnauthorizedError(error)
+                ? `\n\n${TALLY_API_KEY_INSTRUCTIONS}`
+                : "";
+            return ctx.editReply(`The refresh failed: ${reason}${instructions}`);
         }
     },
 });

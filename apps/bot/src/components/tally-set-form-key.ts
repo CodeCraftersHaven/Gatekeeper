@@ -4,7 +4,6 @@ import {
     consumePendingFormSetup,
     publishTallySetupPanel,
     registerTallyForm,
-    TALLY_API_KEY_INSTRUCTIONS,
 } from "#utils";
 
 export default commandModule({
@@ -36,7 +35,7 @@ export default commandModule({
             console.error(`[Tally] One-time form registration failed for form ${setup.formId}:`, error);
             const reason = error instanceof Error ? error.message : "Unknown Tally error";
             return ctx.editReply(
-                `I couldn't verify or register that form: ${reason}\n\nYour API key was used only for this request. It was not saved, logged, or displayed back to users.\n\n${TALLY_API_KEY_INSTRUCTIONS}`,
+                `I couldn't verify or register that form: ${reason}\n\nYour API key was used only for this request. It was not saved, logged, or displayed back to users.`,
             );
         }
 
@@ -58,7 +57,7 @@ export default commandModule({
         }
 
         return ctx.editReply(
-            `Form \`${setup.formId}\` is registered. Your API key was used only for setup; it was not saved, logged, or displayed back to users. Refreshes will ask for a key each time unless you save one with \`/tally-key save\`.\n\n${TALLY_API_KEY_INSTRUCTIONS}`,
+            `Form \`${setup.formId}\` is registered. Your API key was used only for setup; it was not saved, logged, or displayed back to users. Refreshes will ask for a key each time unless you save one with \`/tally-key save\`.`,
         );
     },
 });

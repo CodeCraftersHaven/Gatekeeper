@@ -1,6 +1,10 @@
 import { commandModule, CommandType } from "@sern/handler";
 import { MessageFlags } from "discord.js";
-import { saveTallyApiKey } from "#utils";
+import {
+    isTallyUnauthorizedError,
+    saveTallyApiKey,
+    TALLY_API_KEY_INSTRUCTIONS,
+} from "#utils";
 
 export default commandModule({
     type: CommandType.Modal,
@@ -31,8 +35,11 @@ export default commandModule({
         } catch (error) {
             console.error(`[Tally] Failed to validate or save the profile key for user ${ctx.user.id}:`, error);
             const reason = error instanceof Error ? error.message : "Unknown Tally error";
+            const instructions = isTallyUnauthorizedError(error)
+                ? `\n\n${TALLY_API_KEY_INSTRUCTIONS}`
+                : "";
             return ctx.editReply(
-                `Your Tally API key was not saved or displayed: ${reason}\n\nYou can create or retrieve a key from https://tally.so/settings → **API keys**.`,
+                `Your Tally API key was not saved or displayed: ${reason}${instructions}`,
             );
         }
     },

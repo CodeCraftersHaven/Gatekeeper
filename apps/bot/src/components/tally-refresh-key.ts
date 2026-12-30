@@ -1,6 +1,10 @@
 import { commandModule, CommandType } from "@sern/handler";
 import { MessageFlags } from "discord.js";
-import { refreshTallyForm, TALLY_API_KEY_INSTRUCTIONS } from "#utils";
+import {
+    isTallyUnauthorizedError,
+    refreshTallyForm,
+    TALLY_API_KEY_INSTRUCTIONS,
+} from "#utils";
 
 export default commandModule({
     type: CommandType.Modal,
@@ -51,7 +55,7 @@ export default commandModule({
 
             if (result.fetched === 0 && result.delivered === 0 && result.failed === 0 && result.remaining === 0) {
                 return ctx.editReply(
-                    `No new completed submissions were found. Your API key was used only for this refresh; it was not saved, logged, or displayed back to users.\n\n${TALLY_API_KEY_INSTRUCTIONS}`,
+                    "No new completed submissions were found. Your API key was used only for this refresh; it was not saved, logged, or displayed back to users.",
                 );
             }
 
@@ -61,8 +65,11 @@ export default commandModule({
         } catch (error) {
             console.error(`[Tally] One-time manual refresh failed for form route ${route.id}:`, error);
             const reason = error instanceof Error ? error.message : "Unknown Tally error";
+            const instructions = isTallyUnauthorizedError(error)
+                ? `\n\n${TALLY_API_KEY_INSTRUCTIONS}`
+                : "";
             return ctx.editReply(
-                `The refresh failed: ${reason}\n\nYour API key was used only for this refresh. It was not saved, logged, or displayed back to users.\n\n${TALLY_API_KEY_INSTRUCTIONS}`,
+                `The refresh failed: ${reason}\n\nYour API key was used only for this refresh. It was not saved, logged, or displayed back to users.${instructions}`,
             );
         }
     },

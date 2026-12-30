@@ -6,7 +6,6 @@ import {
 import {
     buildTallyApiKeyModal,
     removeSavedTallyApiKey,
-    TALLY_API_KEY_INSTRUCTIONS,
 } from "#utils";
 
 export default commandModule({
@@ -72,7 +71,7 @@ export default commandModule({
         }
 
         return ctx.reply({
-            content: `${TALLY_API_KEY_INSTRUCTIONS}\n\n**Choose how to use your key:**\n• Run \`/tally-key save\` to store it encrypted in your profile. It cannot be viewed afterward and can be removed with \`/tally-key remove\`.\n• Otherwise, form setup and refresh will prompt for a one-time key. It is not saved to your profile, logged, or displayed back to users.`,
+            content: "**Choose how to use your key:**\n• Run `/tally-key save` to store it encrypted in your profile. It cannot be viewed afterward and can be removed with `/tally-key remove`.\n• Otherwise, form setup and refresh will prompt for a one-time key. It is not saved to your profile, logged, or displayed back to users.",
             flags: MessageFlags.Ephemeral,
         });
     },

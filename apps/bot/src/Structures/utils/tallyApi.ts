@@ -22,6 +22,17 @@ interface TallySubmissionsPage {
     hasMore: boolean;
 }
 
+export class TallyApiError extends Error {
+    constructor(readonly status: number) {
+        super(`Tally API request failed with status ${status}`);
+        this.name = "TallyApiError";
+    }
+}
+
+export function isTallyUnauthorizedError(error: unknown): boolean {
+    return error instanceof TallyApiError && error.status === 401;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null;
 }
@@ -41,7 +52,7 @@ async function getTally(path: string, apiKey: string): Promise<unknown> {
     });
 
     if (!response.ok) {
-        throw new Error(`Tally API request failed with status ${response.status}`);
+        throw new TallyApiError(response.status);
     }
 
     try {
