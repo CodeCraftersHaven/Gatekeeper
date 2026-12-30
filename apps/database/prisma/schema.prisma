@@ -563,3 +563,44 @@ model Cooldowns {
     expires DateTime
     count   Int
 }
+
+model TallyFormRoute {
+  id              String   @id @default(cuid())
+  tallyFormId     String
+  guildId         String
+  channelId       String?
+  setupChannelId  String?
+  setupMessageId  String?
+  defaultPageSize Int      @default(3)
+  webhookSecret   String?  // optional per-form secret override
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  submissions     TallySubmission[]
+
+  @@unique([tallyFormId, guildId])
+}
+
+model TallyGuildSettings {
+  guildId          String  @id
+  defaultChannelId String?
+}
+
+model TallySubmission {
+  id                 String         @id @default(cuid())
+  tallyFormRouteId   String
+  submissionId       String
+  qaJson             Json
+  discordMessageId   String?
+  currentPage        Int            @default(0)
+  pageSize           Int            @default(3)
+  deliveryStatus     String         @default("pending")
+  deliveryStartedAt  DateTime?
+  deliveryAttempts   Int            @default(0)
+  deliveryError      String?
+  createdAt          DateTime       @default(now())
+
+  tallyFormRoute     TallyFormRoute @relation(fields: [tallyFormRouteId], references: [id], onDelete: Cascade)
+
+  @@unique([tallyFormRouteId, submissionId])
+}

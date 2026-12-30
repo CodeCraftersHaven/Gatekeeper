@@ -30,3 +30,4 @@ export * from './tts.js';
 export * from './premium.js';
 export * from './youtube-uploads.js';
 export * from './temporary-voice.js';
+export * from './tally.js';

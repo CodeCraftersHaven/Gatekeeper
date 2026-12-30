@@ -1,6 +1,6 @@
 import { eventModule, EventType, Service } from "@sern/handler";
 import { ActivityType, Events, PresenceUpdateStatus } from "discord.js";
-import { channelUpdater, startStreamWatcher, startYoutubeUploadWatcher } from "#utils";
+import { channelUpdater, startStreamWatcher, startTallySubmissionWorker, startYoutubeUploadWatcher } from "#utils";
 import type { Gatekeeper } from "#Gatekeeper";
 
 export default eventModule({
@@ -44,6 +44,7 @@ export default eventModule({
     }
 
     setInterval(() => void client.updatePresence?.(), 60 * 1000);
+    startTallySubmissionWorker(client, prisma);
 
     let isSyncing = false;
     const syncMemberCounts = async () => {

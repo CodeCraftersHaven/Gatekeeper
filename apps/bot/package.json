@@ -24,6 +24,7 @@
     "@gatekeeper/canvas": "1.0.0",
     "@gatekeeper/config": "1.0.0",
     "@gatekeeper/database": "1.0.0",
+    "@gatekeeper/types": "1.0.0",
     "@huggingface/transformers": "^3.8.1",
     "@napi-rs/canvas": "^1.0.8",
     "@sern/handler": "^4.2.4",
@@ -34,6 +35,7 @@
     "discord-api-types": "^0.38.55",
     "discord.js": "^14.28.1",
     "fast-xml-parser": "^5.12.2",
+    "googleapis": "^191.0.0",
     "kokoro-js": "^1.2.1",
     "nanoid": "^6.0.1",
     "pg": "^8.23.0",
@@ -41,9 +43,9 @@
     "undici": "^6.29.0"
   },
   "devDependencies": {
-    "@types/node": "^26.4.1",
+    "@types/node": "^26.6.12",
     "@types/superagent": "^8.1.9",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "repository": {
     "type": "git",
