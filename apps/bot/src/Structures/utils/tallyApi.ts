@@ -1,6 +1,13 @@
 export interface TallyQuestion {
     id: string;
     title: string;
+    fields: TallyQuestionField[];
+}
+
+export interface TallyQuestionField {
+    uuid: string;
+    type: string;
+    title: string;
 }
 
 export interface TallyResponse {
@@ -96,7 +103,20 @@ function parseSubmissionsPage(value: unknown): TallySubmissionsPage {
         ) {
             return [];
         }
-        return [{ id: item.id, title: item.title }];
+        const fields = Array.isArray(item.fields)
+            ? item.fields.flatMap((field): TallyQuestionField[] => {
+                if (
+                    !isRecord(field) ||
+                    typeof field.uuid !== "string" ||
+                    typeof field.type !== "string" ||
+                    typeof field.title !== "string"
+                ) {
+                    return [];
+                }
+                return [{ uuid: field.uuid, type: field.type, title: field.title }];
+            })
+            : [];
+        return [{ id: item.id, title: item.title, fields }];
     });
 
     const submissions = value.submissions.map((item): TallySubmission => {

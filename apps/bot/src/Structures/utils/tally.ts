@@ -261,10 +261,37 @@ const activeQueueClients = new WeakSet<Client>();
 const SYNC_LEASE_MS = 2 * 60_000;
 const TALLY_POLL_INTERVAL_MS = 60_000;
 
-function formatTallyAnswer(value: unknown): string {
+export function formatTallyAnswer(value: unknown, question?: TallyQuestion): string {
     if (value === null || value === undefined) return "";
-    if (Array.isArray(value)) return value.map(formatTallyAnswer).join(", ");
-    if (typeof value === "object") return JSON.stringify(value) ?? "";
+    if (Array.isArray(value)) {
+        const columns = new Map(
+            question?.fields
+                .filter((field) => field.type === "MATRIX_COLUMN")
+                .map((field) => [field.uuid, field.title]),
+        );
+        return value
+            .map((item) =>
+                typeof item === "string"
+                    ? columns.get(item) ?? item
+                    : formatTallyAnswer(item, question),
+            )
+            .join(", ");
+    }
+    if (typeof value === "object") {
+        const rows = new Map(
+            question?.fields
+                .filter((field) => field.type === "MATRIX_ROW")
+                .map((field) => [field.uuid, field.title]),
+        );
+        if (rows.size > 0 && !Array.isArray(value)) {
+            return Object.entries(value)
+                .map(([rowId, answer]) =>
+                    `${rows.get(rowId) ?? rowId}: ${formatTallyAnswer(answer, question) || "_No answer_"}`,
+                )
+                .join("\n");
+        }
+        return JSON.stringify(value) ?? "";
+    }
     return String(value);
 }
 
@@ -272,12 +299,18 @@ function mapTallyAnswers(
     submission: TallyApiSubmission,
     questions: TallyQuestion[],
 ): QaPair[] {
-    const titles = new Map(questions.map((question) => [question.id, question.title]));
-    return submission.responses.map((response, index) => ({
-        key: response.questionId,
-        question: titles.get(response.questionId) ?? `Question ${index + 1}`,
-        answer: response.formattedAnswer ?? formatTallyAnswer(response.answer),
-    }));
+    const questionById = new Map(questions.map((question) => [question.id, question]));
+    return submission.responses.map((response, index) => {
+        const question = questionById.get(response.questionId);
+        const hasMatrixRows = question?.fields.some((field) => field.type === "MATRIX_ROW");
+        return {
+            key: response.questionId,
+            question: question?.title ?? `Question ${index + 1}`,
+            answer: hasMatrixRows
+                ? formatTallyAnswer(response.answer, question)
+                : response.formattedAnswer ?? formatTallyAnswer(response.answer, question),
+        };
+    });
 }
 
 async function syncTallyRoute(prisma: PrismaClient, routeId: string, apiKey: string) {
