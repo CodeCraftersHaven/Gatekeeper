@@ -14,6 +14,15 @@ export interface TallyWebhookOptions {
   defaultSecret?: string;
 }
 
+interface TallyWebhookPayload {
+  data?: {
+    formId?: string;
+    responseId?: string;
+    submissionId?: string;
+    fields?: Array<{ key?: string; label?: string; value?: unknown }>;
+  };
+}
+
 function verifyTallySignature(
   rawBody: Buffer,
   signature: string | undefined,
@@ -63,36 +72,25 @@ const tallyWebhookRoutes: FastifyPluginAsync<TallyWebhookOptions> = async (
   const db = opts.prisma ?? defaultPrisma;
   const defaultSecret = opts.defaultSecret ?? process.env.TALLY_WEBHOOK_SECRET ?? "";
 
-  fastify.addContentTypeParser(
-    "application/json",
-    { parseAs: "buffer" },
-    (_req, body, done) => done(null, body)
-  );
-
   // With prefix "/tally", this listens at POST /tally/webhook
-  fastify.post<{ Body: Buffer }>("/webhook", async (request, reply) => {
-    const rawBody = request.body;
+  fastify.post<{ Body: TallyWebhookPayload }>(
+    "/webhook",
+    { config: { rawBody: true } },
+    async (request, reply) => {
+    if (!request.rawBody) {
+      return reply.code(400).send({ error: "Missing raw request body" });
+    }
+
+    const rawBody = Buffer.isBuffer(request.rawBody)
+      ? request.rawBody
+      : Buffer.from(request.rawBody);
+    const parsed = request.body;
     const sig =
       (request.headers["x-tally-signature"] as string | undefined) ??
       (request.headers["tally-signature"] as string | undefined);
     const timestamp =
       (request.headers["x-tally-timestamp"] as string | undefined) ??
       (request.headers["tally-timestamp"] as string | undefined);
-
-    let parsed: {
-      data?: {
-        formId?: string;
-        responseId?: string;
-        submissionId?: string;
-        fields?: Array<{ key?: string; label?: string; value?: unknown }>;
-      };
-    };
-
-    try {
-      parsed = JSON.parse(rawBody.toString("utf8"));
-    } catch {
-      return reply.code(400).send({ error: "Invalid JSON" });
-    }
 
     const tallyFormId = parsed.data?.formId;
     const submissionId = parsed.data?.responseId ?? parsed.data?.submissionId;
@@ -158,7 +156,8 @@ const tallyWebhookRoutes: FastifyPluginAsync<TallyWebhookOptions> = async (
     }
 
     return reply.code(200).send({ ok: true, queued });
-  });
+    },
+  );
 };
 
 export default tallyWebhookRoutes;
