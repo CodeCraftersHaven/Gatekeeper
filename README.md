@@ -47,6 +47,11 @@ The project is organized around four connected experiences:
 | Engagement | Reaction roles, farming, fishing, scavenger hunts, heists, cooking, and boosts |
 | Economy | Global banks, server wallets, inventories, black market, and player shops |
 
+The dashboard automatically displays holiday themes for the six days leading up
+to and including New Year's Day, Valentine's Day, Easter Sunday, Halloween,
+US Thanksgiving, and Christmas Day, based on the viewer's local date. A
+decorative icon is chosen at random when the dashboard is loaded.
+
 ```mermaid
 flowchart LR
   Member[Discord member] --> Bot[Gatekeeper bot]

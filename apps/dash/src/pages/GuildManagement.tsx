@@ -671,7 +671,7 @@ export function GuildManagement() {
     };
 
     return (
-        <div className="min-h-screen bg-[radial-gradient(circle_at_top,_#1a1d29,_#0b0d12)]">
+        <div className="dashboard-page min-h-screen bg-[radial-gradient(circle_at_top,_#1a1d29,_#0b0d12)]">
             <Navbar />
             <main className="mx-auto max-w-6xl px-6 py-10">
                 {guildId && <GuildNavigationMenu guildId={guildId} showSystemsLink={Boolean(activeSystem)} />}
@@ -705,14 +705,14 @@ export function GuildManagement() {
                         {!activeSystem && <section className="mt-8 grid auto-rows-fr gap-4 md:grid-cols-3">
                             {(Object.entries(systemGroups) as Array<[SystemKey, (typeof systemGroups)[SystemKey]]>).map(([key, group]) => (
                                 <Link key={key} to={`/dashboard/guilds/${guildId}/${key}`} className="group flex flex-col rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:border-discord-green/60 hover:bg-white/[0.08]">
-                                    <span className="text-xs font-semibold uppercase tracking-[0.2em] text-discord-green">System</span>
+                                    <span className="text-xs font-semibold uppercase tracking-[0.2em] text-discord-green">System <span className="holiday-icon" aria-hidden="true" /></span>
                                     <span className="mt-3 block text-lg font-semibold text-white">{group.label}</span>
                                     <span className="mt-2 block text-sm leading-6 text-slate-400">{group.description}</span>
                                     <span className="mt-auto block pt-5 text-sm font-semibold text-slate-300 transition group-hover:text-white">Open settings <span aria-hidden="true">→</span></span>
                                 </Link>
                             ))}
                             <Link to={`/dashboard/guilds/${guildId}/containers`} className="group flex flex-col rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:border-discord-green/60 hover:bg-white/[0.08]">
-                                <span className="text-xs font-semibold uppercase tracking-[0.2em] text-discord-green">Message builder</span>
+                                <span className="text-xs font-semibold uppercase tracking-[0.2em] text-discord-green">Message builder <span className="holiday-icon" aria-hidden="true" /></span>
                                 <span className="mt-3 block text-lg font-semibold text-white">Container Creator</span>
                                 <span className="mt-2 block text-sm leading-6 text-slate-400">Build reusable Discord containers from text, sections, galleries, and separators with a live preview.</span>
                                 <span className="mt-auto block pt-5 text-sm font-semibold text-slate-300 transition group-hover:text-white">Open creator <span aria-hidden="true">→</span></span>

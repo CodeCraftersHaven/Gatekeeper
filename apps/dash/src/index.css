@@ -15,3 +15,92 @@ body,
 body {
   @apply text-slate-100 antialiased;
 }
+
+.holiday-icon {
+  display: none;
+}
+
+[data-holiday] {
+  --color-discord-green: var(--holiday-primary);
+  --color-discord-blurple: var(--holiday-secondary);
+}
+
+[data-holiday="new-year"] {
+  --holiday-primary: #6251b7;
+  --holiday-secondary: #3e609c;
+  --holiday-light: #d3baff;
+  --holiday-border: #b6a0f066;
+  --holiday-surface: #211b38;
+  --holiday-background: #242046;
+}
+
+[data-holiday="valentines"] {
+  --holiday-primary: #a73458;
+  --holiday-secondary: #9a427b;
+  --holiday-light: #ffacc6;
+  --holiday-border: #f586ac66;
+  --holiday-surface: #341b2b;
+  --holiday-background: #462039;
+}
+
+[data-holiday="easter"] {
+  --holiday-primary: #397b66;
+  --holiday-secondary: #7658aa;
+  --holiday-light: #b1e6ce;
+  --holiday-border: #a8dfc666;
+  --holiday-surface: #1c302c;
+  --holiday-background: #253e38;
+}
+
+[data-holiday="halloween"] {
+  --holiday-primary: #a64a18;
+  --holiday-secondary: #704591;
+  --holiday-light: #ffbd7e;
+  --holiday-border: #f59b4b66;
+  --holiday-surface: #33231f;
+  --holiday-background: #3b2637;
+}
+
+[data-holiday="thanksgiving"] {
+  --holiday-primary: #995021;
+  --holiday-secondary: #8a5838;
+  --holiday-light: #ffd19a;
+  --holiday-border: #e9a36366;
+  --holiday-surface: #30241e;
+  --holiday-background: #3b291e;
+}
+
+[data-holiday="christmas"] {
+  --holiday-primary: #247449;
+  --holiday-secondary: #a13440;
+  --holiday-light: #a9e3be;
+  --holiday-border: #77c89966;
+  --holiday-surface: #1c3027;
+  --holiday-background: #19382d;
+}
+
+[data-holiday] .dashboard-page {
+  background: radial-gradient(circle at top, var(--holiday-background), #0b0d12 75%);
+}
+
+[data-holiday] .dashboard-page [class~="rounded-2xl"][class~="bg-white/5"] {
+  border-color: var(--holiday-border);
+  background: linear-gradient(145deg, var(--holiday-surface), #171a23);
+}
+
+[data-holiday] .dashboard-page [class~="rounded-2xl"][class~="bg-white/5"]:hover {
+  border-color: var(--holiday-light);
+}
+
+[data-holiday] .dashboard-page .text-discord-green {
+  color: var(--holiday-light);
+}
+
+[data-holiday] .holiday-icon {
+  display: inline;
+  letter-spacing: normal;
+}
+
+[data-holiday] .holiday-icon::before {
+  content: var(--holiday-icon);
+}

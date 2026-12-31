@@ -245,7 +245,7 @@ export default function ContainerCreator() {
   }
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_#1a1d29,_#0b0d12)]">
+    <div className="dashboard-page min-h-screen bg-[radial-gradient(circle_at_top,_#1a1d29,_#0b0d12)]">
       <Navbar />
       <main className="mx-auto max-w-7xl px-6 py-10">
         <GuildNavigationMenu guildId={guildId} showSystemsLink />

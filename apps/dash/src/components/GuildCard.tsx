@@ -26,7 +26,7 @@ export function GuildCard({ guild }: { guild: Guild }) {
         )}
         <div className="flex min-w-0 items-center gap-2">
           <div className="min-w-0">
-            <p className="truncate font-medium text-white">{guild.name}</p>
+            <p className="truncate font-medium text-white">{guild.name} <span className="holiday-icon" aria-hidden="true" /></p>
             <p className="text-xs text-slate-400">{guild.owner ? "Owner" : "Member"}</p>
           </div>
           {!canUseBot && (

@@ -11,6 +11,7 @@ export function Navbar() {
         <Link to="/" className="flex items-center gap-2 text-lg font-semibold text-white">
           <img src="/favicon.ico" alt="" className="h-8 w-8 object-contain" />
           Gatekeeper
+          <span className="holiday-icon" aria-hidden="true" />
         </Link>
 
         {/* <nav className="hidden items-center gap-6 text-sm text-slate-300 md:flex">
