@@ -2,10 +2,12 @@ import type { Gatekeeper } from '#Gatekeeper';
 import { env } from '#utils'
 import { ShardingManager, Shard } from 'discord.js';
 import { fileURLToPath } from 'node:url';
+import { Service } from '@sern/handler'
 
+const logger = Service('@sern/logger');
 const token = env.DISCORD_TOKEN;
 if (!token) {
-    console.error('[ShardingManager] Missing DISCORD_TOKEN in environment.');
+    logger.error('[ShardingManager] Missing DISCORD_TOKEN in environment.');
     process.exit(1);
 }
 
@@ -26,10 +28,10 @@ const manager = new ShardingManager(botFile, {
 let initialSpawnComplete = false;
 
 manager.on('shardCreate', (shard: Shard) => {
-    console.log(`[Manager] Launched Shard #${shard.id}`);
+    logger.info(`[Manager] Launched Shard #${shard.id}`);
 
     shard.on('ready', () => {
-        console.log(`[Shard #${shard.id}] Ready (Idle until cluster boot completes).`);
+        logger.info(`[Shard #${shard.id}] Ready (Idle until cluster boot completes).`);
 
         if (initialSpawnComplete) {
             void shard.eval(async (c) => {
@@ -41,20 +43,20 @@ manager.on('shardCreate', (shard: Shard) => {
     });
 
     shard.on('disconnect', () => {
-        console.warn(`[Shard #${shard.id}] Disconnected from Gateway.`);
+        logger.warn(`[Shard #${shard.id}] Disconnected from Gateway.`);
     });
 
     shard.on('reconnecting', () => {
-        console.warn(`[Shard #${shard.id}] Reconnecting to Gateway...`);
+        logger.warn(`[Shard #${shard.id}] Reconnecting to Gateway...`);
     });
 
     shard.on('death', proc => {
         const exitCode = 'exitCode' in proc ? proc.exitCode : 'unknown';
-        console.error(`[Shard #${shard.id}] Process died (exit code: ${exitCode}). Respawning...`);
+        logger.error(`[Shard #${shard.id}] Process died (exit code: ${exitCode}). Respawning...`);
     });
 
     shard.on('error', error => {
-        console.error(`[Shard #${shard.id}] Encountered error:`, error);
+        logger.error(`[Shard #${shard.id}] Encountered error: ${error}`);
     });
 });
 
@@ -63,13 +65,13 @@ async function shutdown(signal: string) {
     if (isShuttingDown) return;
     isShuttingDown = true;
 
-    console.log(`\n[Manager] Received ${signal}. Gracefully shutting down all shards...`);
+    logger.warn(`\n[Manager] Received ${signal}. Gracefully shutting down all shards...`);
     for (const [id, shard] of manager.shards) {
         try {
             shard.kill();
-            console.log(`[Manager] Terminated Shard #${id}`);
+            logger.info(`[Manager] Terminated Shard #${id}`);
         } catch (err) {
-            console.error(`[Manager] Error killing Shard #${id}:`, err);
+            logger.error(`[Manager] Error killing Shard #${id}: ${err}`);
         }
     }
     process.exit(0);
@@ -86,4 +88,4 @@ await manager.broadcastEval(async (c) => {
     gk.clusterReady = true;
     await gk.updatePresence?.();
 });
-console.log(`[Manager] All ${manager.totalShards} shard(s) spawned successfully.`);
+logger.info(`[Manager] All ${manager.totalShards} shard(s) spawned successfully.`);
