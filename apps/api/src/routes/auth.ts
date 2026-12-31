@@ -2,6 +2,7 @@ import axios from 'axios';
 import crypto from 'crypto';
 import { type FastifyInstance } from 'fastify';
 import { env } from '@gatekeeper/config';
+import { completeInviteJoin, INVITE_STATE_PREFIX } from './invites.js';
 
 export default async function authRoutes(fastify: FastifyInstance) {
   const generateFingerprint = (userAgent: string, ip: string) => {
@@ -47,7 +48,8 @@ export default async function authRoutes(fastify: FastifyInstance) {
   });
 
   fastify.get('/discord/callback', async (request, reply) => {
-    const { code } = request.query as { code: string };
+    const { code, state } = request.query as { code: string; state?: string };
+    if (state?.startsWith(INVITE_STATE_PREFIX)) return completeInviteJoin(fastify, request, reply);
 
     const tokenResponse = await axios.post('https://discord.com/api/oauth2/token',
       new URLSearchParams({

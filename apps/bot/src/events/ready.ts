@@ -1,6 +1,6 @@
-import { eventModule, EventType, Service } from "@sern/handler";
+import { eventModule, EventType, Services } from "@sern/handler";
 import { ActivityType, Events, PresenceUpdateStatus } from "discord.js";
-import { channelUpdater, startStreamWatcher, startTallySubmissionWorker, startTallyUpdateWatcher, startYoutubeUploadWatcher } from "#utils";
+import { channelUpdater, startStreamWatcher, startTallySubmissionWorker, startTallyUpdateWatcher, startYoutubeUploadWatcher, syncInviteTracking } from "#utils";
 import type { Gatekeeper } from "#Gatekeeper";
 import { getServerMemberCounts } from "../Structures/utils/server-stats.js";
 
@@ -9,7 +9,7 @@ export default eventModule({
   type: EventType.Discord,
   execute: async (rawClient) => {
     const client = rawClient as Gatekeeper;
-    const prisma = Service("prisma");
+    const [prisma, logger] = Services("prisma", "@sern/logger");
 
     const shardId = client.shard ? client.shard.ids[0] : 0;
     const totalShards = client.shard?.count ?? 1;
@@ -35,7 +35,7 @@ export default eventModule({
           ],
         });
       } catch (err) {
-        console.error(`[Shard #${shardId}] Failed to update presence:`, err);
+        logger.error(`[Shard #${shardId}] Failed to update presence: ${err}`);
       }
     };
 
@@ -46,6 +46,12 @@ export default eventModule({
 
     setInterval(() => void client.updatePresence?.(), 60 * 1000);
     startTallySubmissionWorker(client, prisma);
+
+    for (const guild of client.guilds.cache.values()) {
+      void syncInviteTracking(guild, prisma).catch(error =>
+        logger.error(`[Shard #${shardId}] Failed to sync invite tracking for ${guild.id}: ${error}`)
+      );
+    }
 
     let isSyncing = false;
     const syncMemberCounts = async () => {
@@ -77,9 +83,8 @@ export default eventModule({
               await channelUpdater(guild);
             }
           } catch (error) {
-            console.error(
-              `[Shard #${shardId}] Failed to sync member count for ${guild.name} (${guild.id})`,
-              error
+            logger.error(
+              `[Shard #${shardId}] Failed to sync member count for ${guild.name} (${guild.id}): ${error}`
             );
           }
         }
@@ -131,7 +136,7 @@ export default eventModule({
       startStreamWatcher(client, prisma);
       startYoutubeUploadWatcher(client, prisma);
       startTallyUpdateWatcher(client, prisma);
-      console.log(`[Shard #${shardId}] Primary shard initialized background workers.`);
+      logger.info(`[Shard #${shardId}] Primary shard initialized background workers.`);
     }
   },
 });

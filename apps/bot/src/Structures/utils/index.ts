@@ -31,6 +31,7 @@ export * from './premium.js';
 export * from './botProfile.js';
 export * from './youtube-uploads.js';
 export * from './temporary-voice.js';
+export * from './invite-tracking.js';
 export * from './tally.js';
 export * from './tallyApi.js';
 export * from './tallyCredentials.js';

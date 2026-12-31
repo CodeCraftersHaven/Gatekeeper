@@ -24,6 +24,33 @@ model ReactionRoleEntry {
     emoji          String
 }
 
+model InviteSettings {
+    guildId    String  @id
+    enabled    Boolean @default(false)
+    channelId  String  @default("")
+    inviteCode String  @default("")
+}
+
+model InviteLink {
+    code      String   @id
+    guildId   String
+    userId    String   @default("")
+    createdAt DateTime @default(now())
+
+    @@unique([guildId, userId])
+}
+
+model InviteJoin {
+    guildId   String
+    memberId  String
+    inviterId String?
+    code      String?
+    joinedAt  DateTime @default(now())
+
+    @@id([guildId, memberId])
+    @@index([guildId, inviterId])
+}
+
 model SystemSetupPanel {
     id        String @id
     gID       String
@@ -645,20 +672,20 @@ model TallyApiUpdate {
 }
 
 model TallySubmission {
-    id                String    @id @default(cuid())
+    id                String         @id @default(cuid())
     tallyFormRouteId  String
     submissionId      String
     qaJson            Json
-    isPartial         Boolean   @default(false)
+    isPartial         Boolean        @default(false)
     discordMessageId  String?
-    currentPage       Int       @default(0)
-    pageSize          Int       @default(3)
-    deliveryStatus    String    @default("pending")
+    currentPage       Int            @default(0)
+    pageSize          Int            @default(3)
+    deliveryStatus    String         @default("pending")
     deliveryStartedAt DateTime?
-    deliveryAttempts  Int       @default(0)
+    deliveryAttempts  Int            @default(0)
     deliveryError     String?
-    createdAt         DateTime  @default(now())
-    tallyFormRoute TallyFormRoute @relation(fields: [tallyFormRouteId], references: [id], onDelete: Cascade)
+    createdAt         DateTime       @default(now())
+    tallyFormRoute    TallyFormRoute @relation(fields: [tallyFormRouteId], references: [id], onDelete: Cascade)
 
     @@unique([tallyFormRouteId, submissionId])
 }

@@ -17,6 +17,7 @@ export class Gatekeeper extends Client {
       intents: [
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildExpressions,
+        GatewayIntentBits.GuildInvites,
         GatewayIntentBits.GuildMembers,
         GatewayIntentBits.GuildMessageReactions,
         GatewayIntentBits.GuildMessages,

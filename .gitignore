@@ -32,4 +32,4 @@ apps/website/tsconfig.tsbuildinfo
 .vscode/settings.json
 apps/bot/.sern/command-data-remote.json
 *.yaml
-apps/bot/test/
+apps/bot/tests/

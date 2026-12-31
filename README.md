@@ -158,6 +158,20 @@ The workflow can:
 - Remove the verification record after completion
 - Refresh configured member statistics
 
+### Invite Tracking
+
+Enable it from `/setup` → **Invite tracking**. Gatekeeper creates one permanent invite in the rules channel (or a channel you choose) that must be visible to `@everyone`, or to the unverified role when verification is set up.
+
+- `/invite` gives each member a permanent short link (`<BASE_URL>/inv?code=…`) and shows who they have invited. `<BASE_URL>/inv?gid=<guildId>` is the server's own link.
+- While enabled, every newly created invite is deleted, including those made by administrators, and the creator is pointed to their link. Existing invites are left alone.
+- The link page shows the server and inviter. Visitors authorize with Discord (`identify` and `guilds.join`), are added to the server, and the inviter is credited. The token is revoked right away, and visitors can then erase their ID while the inviter keeps the credit.
+- Only the random `code` names an inviter, so editing `uuid` has no effect. Each member counts once per server, for the first link they used.
+- Bot owners can run `&forget-invite <userId>` to erase a member's invite data. A keyed hash of the ID is kept to stop rejoins counting again (changing `JWT_SECRET` breaks that match).
+- Joins through a raw `discord.gg` URL are not credited. Server verification applies to everyone as usual.
+- The bot needs **Manage Server**, **Manage Channels**, and **Create Invite**.
+
+Apply the new database models with `npm run database:db-push`, and set `BASE_URL` to the public dashboard URL. The login reuses `DISCORD_REDIRECT_URI`.
+
 ### Birthday System
 
 Birthdays are stored globally per user and subscribed to on a per-server basis.

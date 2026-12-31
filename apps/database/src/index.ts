@@ -6,3 +6,4 @@ const adapter = new PrismaPg({ connectionString: env.DATABASE_URL });
 export const prisma = new PrismaClient({ adapter });
 
 export * from '@prisma/client';
+export * from './invites.js';

@@ -3,6 +3,7 @@ import { channelUpdater, defaultWelcomeBackgroundUrl, economyLabels } from '#uti
 import { Sticky, stickyColors, type StickyContent } from './sticky.js';
 import { hashVerificationPassword, verificationPanelComponents } from './verification.js';
 import { configureTemporaryVoiceChannelPermissions } from './temporary-voice.js';
+import { disableInviteTracking, enableInviteTracking, inviteUrl, resolveInviteChannel } from './invite-tracking.js';
 import {
     ActionRowBuilder,
     BaseGuildTextChannel,
@@ -31,7 +32,7 @@ import {
     type StringSelectMenuInteraction,
 } from 'discord.js';
 
-export type SetupSystem = 'welcome' | 'birthdays' | 'community' | 'counting' | 'server-stats' | 'leveling' | 'reaction-roles' | 'verification' | 'economy' | 'stickies' | 'temporary-voice';
+export type SetupSystem = 'welcome' | 'birthdays' | 'community' | 'counting' | 'server-stats' | 'leveling' | 'reaction-roles' | 'verification' | 'economy' | 'stickies' | 'temporary-voice' | 'invite-tracking';
 type SetupInteraction = ButtonInteraction | ChannelSelectMenuInteraction | ModalSubmitInteraction | RoleSelectMenuInteraction | StringSelectMenuInteraction;
 const positions = ['left', 'middle', 'right'] as const;
 
@@ -88,6 +89,7 @@ function systemSelector(selected?: SetupSystem) {
             { label: 'Economy', value: 'economy', description: 'Customize currency and bank settings.', default: selected === 'economy' },
             { label: 'Sticky messages', value: 'stickies', description: 'Create and manage per-channel sticky messages.', default: selected === 'stickies' },
             { label: 'Temporary voice channels', value: 'temporary-voice', description: 'Create member-owned temporary voice rooms.', default: selected === 'temporary-voice' },
+            { label: 'Invite tracking', value: 'invite-tracking', description: 'One permanent invite with a tracked link per member.', default: selected === 'invite-tracking' },
         ])
     );
 }
@@ -110,6 +112,7 @@ const systemLabels: Record<SetupSystem, string> = {
     economy: 'Economy',
     stickies: 'Sticky messages',
     'temporary-voice': 'Temporary voice channels',
+    'invite-tracking': 'Invite tracking',
 };
 
 type SystemDefinition = {
@@ -197,6 +200,11 @@ const systemDefinitions: Record<SetupSystem, SystemDefinition> = {
         disable: async (prisma, guildId) => {
             await prisma.temporaryVoiceSettings.updateMany({ where: { guildId }, data: { enabled: false } });
         },
+    },
+    // Disabling also deletes the Discord invite, so disableSystem handles it with the guild.
+    'invite-tracking': {
+        enable: async () => { },
+        disable: async () => { },
     },
 };
 
@@ -344,7 +352,7 @@ async function createServerStatsChannels(interaction: ModalSubmitInteraction, pr
     };
     const existing = await prisma.serverStats.findUnique({ where: { gID: guild.id } });
     const permissionOverwrites = [
-        { id: guild.id, allow: [PermissionFlagsBits.ViewChannel], deny: [PermissionFlagsBits.Connect] },
+        { id: guild.id, allow: [], deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect] },
         ...(guildSettings?.nonVerifiedRoleId ? [{ id: guildSettings.nonVerifiedRoleId, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect] }] : []),
         ...(guildSettings?.verifiedRole ? [{ id: guildSettings.verifiedRole, allow: [PermissionFlagsBits.ViewChannel], deny: [PermissionFlagsBits.Connect] }] : []),
     ];
@@ -353,7 +361,7 @@ async function createServerStatsChannels(interaction: ModalSubmitInteraction, pr
         : guild.channels.cache.find(channel => channel.type === ChannelType.GuildCategory && channel.name.toLowerCase() === 'server stats');
     const statsCategory = category?.type === ChannelType.GuildCategory
         ? category
-        : await guild.channels.create({ name: 'server stats', type: ChannelType.GuildCategory, permissionOverwrites });
+        : await guild.channels.create({ name: 'Server Stats', type: ChannelType.GuildCategory, permissionOverwrites });
     await statsCategory.setPosition(0);
     const create = async (channelId: string, name: string) => {
         if (channelId) return channelId;
@@ -405,7 +413,27 @@ async function disableSystem(interaction: SetupInteraction, system: SetupSystem,
         const stickies = await stickyService.list(interaction.guildId!);
         await Promise.all(stickies.map(sticky => stickyService.delete(interaction.guildId!, sticky.id)));
     }
+    if (system === 'invite-tracking') await disableInviteTracking(interaction.guild!, prisma);
     await systemDefinitions[system].disable(prisma, interaction.guildId!);
+}
+
+async function configureInviteTracking(interaction: ButtonInteraction | ChannelSelectMenuInteraction, prisma: PrismaClient) {
+    await interaction.deferUpdate();
+    const guild = interaction.guild!;
+    const channelId = interaction.isChannelSelectMenu() ? interaction.values[0] : undefined;
+    try {
+        const settings = await prisma.inviteSettings.findUnique({ where: { guildId: guild.id } });
+        if (channelId && !settings?.enabled) {
+            await resolveInviteChannel(guild, prisma, channelId);
+            await prisma.inviteSettings.upsert({ where: { guildId: guild.id }, update: { channelId }, create: { guildId: guild.id, channelId } });
+        } else {
+            await enableInviteTracking(guild, prisma, channelId);
+        }
+    } catch (error) {
+        const content = error instanceof Error ? error.message : 'Invite tracking could not be configured.';
+        await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
+    }
+    await interaction.editReply({ components: [await buildSetupContainer('invite-tracking', guild.id, prisma)], flags: MessageFlags.IsComponentsV2 });
 }
 
 async function postSystemPanel(interaction: ModalSubmitInteraction, system: SetupSystem, prisma: PrismaClient) {
@@ -487,21 +515,21 @@ function verificationEmbedModal() {
 
 function existingVerificationMessageModal() {
     return new ModalBuilder()
-            .setCustomId('setup-verification-attach-submit')
-            .setTitle('Use an existing message')
-            .addLabelComponents(
-                new LabelBuilder()
+        .setCustomId('setup-verification-attach-submit')
+        .setTitle('Use an existing message')
+        .addLabelComponents(
+            new LabelBuilder()
                 .setLabel('Message ID')
                 .setDescription('The message must have been sent by this bot.')
                 .setTextInputComponent(
                     new TextInputBuilder()
-                    .setCustomId('verification-message-id')
-                    .setStyle(TextInputStyle.Short)
-                    .setRequired(true)
-                    .setMaxLength(20)
-                    .setPlaceholder('Copy the message ID from Discord')
-        )
-    );
+                        .setCustomId('verification-message-id')
+                        .setStyle(TextInputStyle.Short)
+                        .setRequired(true)
+                        .setMaxLength(20)
+                        .setPlaceholder('Copy the message ID from Discord')
+                )
+        );
 }
 
 function verificationPasswordSetupModal(buttonLabel = 'Verify with password') {
@@ -574,6 +602,25 @@ export async function buildSetupContainer(system: SetupSystem, guildId: string, 
                 new ButtonBuilder().setCustomId('setup-tempvoice-create').setLabel('Create category + channel').setStyle(ButtonStyle.Success),
                 new ButtonBuilder().setCustomId('setup-tempvoice-limit').setLabel('Set default room capacity').setStyle(ButtonStyle.Primary).setDisabled(!settings?.triggerChannelId),
                 new ButtonBuilder().setCustomId('setup-disable/temporary-voice').setLabel('Disable temporary voice').setStyle(ButtonStyle.Danger).setDisabled(!settings?.enabled),
+            ))
+            .addActionRowComponents(overviewButton());
+    }
+    if (system === 'invite-tracking') {
+        const settings = await prisma.inviteSettings.findUnique({ where: { guildId } });
+        const link = settings?.enabled ? await prisma.inviteLink.findUnique({ where: { guildId_userId: { guildId, userId: '' } } }) : null;
+        const joins = await prisma.inviteJoin.count({ where: { guildId } });
+        return container
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## Invite tracking\nStatus: **${settings?.enabled ? 'Enabled' : 'Disabled'}**\nInvite channel: **${settings?.channelId ? `<#${settings.channelId}>` : 'Rules channel (default)'}**\nServer link: ${link ? inviteUrl(link.code) : '**Created when enabled**'}\nTracked joins: **${joins}**\n\nWhile enabled, every invite not made by Gatekeeper is deleted and members share their \`/invite\` link instead. The channel must be visible to @everyone, or to the unverified role when verification is set up.`))
+            .addActionRowComponents(new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
+                new ChannelSelectMenuBuilder()
+                    .setCustomId('setup-invites-channel')
+                    .setPlaceholder('Choose the invite channel')
+                    .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+                    .setDefaultChannels(settings?.channelId ? [settings.channelId] : []),
+            ))
+            .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(
+                new ButtonBuilder().setCustomId('setup-invites-enable').setLabel('Enable invite tracking').setStyle(ButtonStyle.Success).setDisabled(Boolean(settings?.enabled)),
+                new ButtonBuilder().setCustomId('setup-disable/invite-tracking').setLabel('Disable').setStyle(ButtonStyle.Danger).setDisabled(!settings?.enabled),
             ))
             .addActionRowComponents(overviewButton());
     }
@@ -1013,6 +1060,9 @@ export async function handleSetupInteraction(interaction: SetupInteraction, deps
         });
         return interaction.update({ components: [await buildSetupContainer('verification', interaction.guildId!, deps.prisma)], flags: MessageFlags.IsComponentsV2 });
     }
+    if (interaction.isChannelSelectMenu() && interaction.customId === 'setup-invites-channel') {
+        return configureInviteTracking(interaction, deps.prisma);
+    }
     if (interaction.isChannelSelectMenu() && interaction.customId.startsWith('setup-channel/')) {
         const system = interaction.customId.split('/')[1] as SetupSystem;
         if (!isSetupSystem(system)) return;
@@ -1045,6 +1095,7 @@ export async function handleSetupInteraction(interaction: SetupInteraction, deps
     }
     if (interaction.isButton()) {
         if (interaction.customId === 'setup-overview') return interaction.update({ components: [buildSetupOverview()], flags: MessageFlags.IsComponentsV2 });
+        if (interaction.customId === 'setup-invites-enable') return configureInviteTracking(interaction, deps.prisma);
         if (interaction.customId === 'setup-tempvoice-limit') {
             const settings = await deps.prisma.temporaryVoiceSettings.findUnique({ where: { guildId: interaction.guildId! } });
             if (!settings) return interaction.reply({ content: 'Choose the join-to-create voice channel first.', flags: MessageFlags.Ephemeral });

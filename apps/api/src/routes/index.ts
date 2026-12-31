@@ -11,6 +11,7 @@ import youtubeUploadRoutes from "./youtube-uploads.js";
 import temporaryVoiceRoutes from "./temporary-voice.js";
 import botProfileRoutes from "./bot-profile.js";
 import tallyWebhookRoutes from "./tallyWebhook.js";
+import inviteRoutes from "./invites.js";
 
 export default async function router(fastify: FastifyInstance) {
     await fastify.register(authRoutes, { prefix: "/auth" });
@@ -25,4 +26,5 @@ export default async function router(fastify: FastifyInstance) {
     await fastify.register(temporaryVoiceRoutes, { prefix: "/guilds" });
     await fastify.register(botProfileRoutes, { prefix: "/guilds" });
     await fastify.register(tallyWebhookRoutes, { prefix: "/tally" });
+    await fastify.register(inviteRoutes, { prefix: "/inv" });
 }

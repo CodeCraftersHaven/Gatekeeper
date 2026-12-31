@@ -102,6 +102,40 @@ export function getCurrentUserGuilds(accessToken: string) {
   return entry.request;
 }
 
+export function getInviteJoinAuthorizeUrl(state: string) {
+  const url = new URL(getAuthorizeUrl(state));
+  url.searchParams.set("scope", "identify guilds.join");
+  url.searchParams.set("prompt", "consent");
+  return url.toString();
+}
+
+export function getBotGuildPreview(guildId: string) {
+  return discordFetch<{ name: string; icon: string | null; approximate_member_count: number }>(`/guilds/${guildId}?with_counts=true`, env.DISCORD_TOKEN, "Bot");
+}
+
+export function getBotUser(userId: string) {
+  return discordFetch<DiscordUser>(`/users/${userId}`, env.DISCORD_TOKEN, "Bot");
+}
+
+/** Returns false when the user was already a member. */
+export async function addGuildMember(guildId: string, userId: string, accessToken: string) {
+  const added = await discordFetch<unknown>(`/guilds/${guildId}/members/${userId}`, env.DISCORD_TOKEN, "Bot", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ access_token: accessToken }),
+  });
+  return added !== undefined;
+}
+
+export async function revokeToken(token: string) {
+  const res = await fetch(`${DISCORD_API}/oauth2/token/revoke`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET, token }),
+  });
+  if (!res.ok) throw new Error(`Discord token revoke failed: ${res.status}`);
+}
+
 export function getBotGuildChannels(guildId: string) {
   return discordFetch<DiscordChannel[]>(`/guilds/${guildId}/channels`, env.DISCORD_TOKEN, "Bot");
 }
@@ -155,18 +189,18 @@ export function updateBotChannelPermissions(channelId: string, permissionOverwri
 }
 
 export async function grantBotChannelPermissions(channelId: string, overwriteId: string, type: 0 | 1, permissions: string) {
-    const channel = await discordFetch<DiscordChannel & {
-        permission_overwrites?: Array<{ id: string; type: number; allow: string; deny: string }>;
-    }>(`/channels/${channelId}`, env.DISCORD_TOKEN, "Bot");
-    const overwrite = channel.permission_overwrites?.find((entry) => entry.id === overwriteId && entry.type === type);
-    const granted = BigInt(permissions);
-    const allow = BigInt(overwrite?.allow ?? "0") | granted;
-    const deny = BigInt(overwrite?.deny ?? "0") & ~granted;
-    return discordFetch<unknown>(`/channels/${channelId}/permissions/${overwriteId}`, env.DISCORD_TOKEN, "Bot", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type, allow: allow.toString(), deny: deny.toString() }),
-    });
+  const channel = await discordFetch<DiscordChannel & {
+    permission_overwrites?: Array<{ id: string; type: number; allow: string; deny: string }>;
+  }>(`/channels/${channelId}`, env.DISCORD_TOKEN, "Bot");
+  const overwrite = channel.permission_overwrites?.find((entry) => entry.id === overwriteId && entry.type === type);
+  const granted = BigInt(permissions);
+  const allow = BigInt(overwrite?.allow ?? "0") | granted;
+  const deny = BigInt(overwrite?.deny ?? "0") & ~granted;
+  return discordFetch<unknown>(`/channels/${channelId}/permissions/${overwriteId}`, env.DISCORD_TOKEN, "Bot", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type, allow: allow.toString(), deny: deny.toString() }),
+  });
 }
 
 export function getBotGuildRoles(guildId: string) {
@@ -257,8 +291,8 @@ export function updateBotVerificationMessage(channelId: string, messageId: strin
       const verificationComponents = botVerificationComponents(mode, buttonLabel);
       if (verificationComponents.length && components.length >= 5) throw new Error("This message already has the maximum number of component rows.");
       return discordFetch<{ id: string }>(`/channels/${channelId}/messages/${messageId}`, env.DISCORD_TOKEN, "Bot", {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ components: [...components, ...verificationComponents] }),
       });
     });
@@ -338,7 +372,6 @@ export function hasAdministratorPermission(guild: DiscordGuild) {
   }
 }
 
-// Guilds the bot itself is a member of, cached briefly to avoid hammering Discord's rate limits.
 let botGuildsCache: { ids: Set<string>; expiresAt: number } | null = null;
 const BOT_GUILDS_TTL_MS = 60_000;
 

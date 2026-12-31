@@ -2,6 +2,8 @@ import { Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { Home } from "./pages/Home";
+import { Invite } from "./pages/Invite";
+import { InviteJoined } from "./pages/InviteJoined";
 import { Login } from "./pages/Login";
 import { LoginCallback } from "./pages/LoginCallback";
 import { Dashboard } from "./pages/Dashboard";
@@ -21,6 +23,8 @@ export function App() {
         <main className="min-h-0 flex-1 overflow-y-auto">
           <Routes>
         <Route path="/" element={<Home />} />
+        <Route path="/inv" element={<Invite />} />
+        <Route path="/inv/joined" element={<InviteJoined />} />
         <Route path="/login" element={<Login />} />
         <Route path="/login/callback" element={<LoginCallback />} />
         <Route path="/health" element={<Health />} />
