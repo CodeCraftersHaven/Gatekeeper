@@ -1,10 +1,9 @@
 import type { Gatekeeper } from '#Gatekeeper';
-import { env } from '#utils'
+import { env } from '@gatekeeper/config';
 import { ShardingManager, Shard } from 'discord.js';
 import { fileURLToPath } from 'node:url';
-import { Service } from '@sern/handler'
+import { logger } from '../utils/adapters/logger.js';
 
-const logger = Service('@sern/logger');
 const token = env.DISCORD_TOKEN;
 if (!token) {
     logger.error('[ShardingManager] Missing DISCORD_TOKEN in environment.');
