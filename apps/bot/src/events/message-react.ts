@@ -1,7 +1,7 @@
 import { EventType, eventModule } from '@sern/handler';
 import { EmbedBuilder, Events, MessageReaction, TextChannel, User } from 'discord.js';
 import { Service } from '@sern/handler';
-import { channelUpdater, env, welcomeCreate } from '#utils';
+import { channelUpdater, env, getEmoji, welcomeCreate } from '#utils';
 
 const reactionKey = (reaction: MessageReaction) => reaction.emoji.id
     ? `<:${reaction.emoji.name}:${reaction.emoji.id}>`
@@ -37,7 +37,7 @@ export default eventModule({
         if (reaction.partial) await reaction.fetch();
 
         if (reaction.emoji.name === '🎉') {
-            await message.react(`<:flame_party:${env.NODE_ENV === 'production' ? '1579117656441622698' : '1579117729141751828'}>`);
+            await message.react(await getEmoji('flame_party'));
         }
         const counts = {
             users: message.guild.members.cache.filter(m => !m.user.bot).size!,
@@ -104,7 +104,7 @@ export default eventModule({
                     })
                 await prisma.member.delete({ where: { id: Verification.id } });
             }
-            
+
             if (serverStats) await channelUpdater(mmm.guild);
         }
     }
