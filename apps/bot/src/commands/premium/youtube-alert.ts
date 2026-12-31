@@ -6,6 +6,7 @@ import {
     formatYoutubeUploadMessage,
     getYoutubeUploads,
     hasPremiumAccess,
+    replyPremiumRequired,
     isValidYoutubeUploadMessageTemplate,
     resolveYoutubeChannelId,
     youtubeUploadSetupMessageModal,
@@ -112,10 +113,7 @@ export default commandModule({
         }
 
         if (!(await hasPremiumAccess(prisma, ctx.user.id, ctx.guild.id))) {
-            return ctx.reply({
-                content: "YouTube upload alerts are a premium feature. Use `/premium subscribe` to get premium.",
-                flags: MessageFlags.Ephemeral,
-            });
+            return replyPremiumRequired(ctx.interaction, "YouTube upload alerts are a premium feature. Use `/premium subscribe` to get premium.");
         }
 
         if (subcommand === "message") {

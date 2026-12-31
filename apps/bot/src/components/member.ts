@@ -5,7 +5,7 @@ import { EmbedBuilder, type GuildMember, TextInputBuilder, TextInputStyle, type 
 export default commandModule({
   type: CommandType.Button,
   plugins: [],
-  execute: async (button, { deps: { "@sern/client": c, prisma: p }, params }) => {
+  execute: async (button, { deps: { "@sern/client": client, prisma: p }, params }) => {
     const memberId = button.message.embeds[0].footer!.text;
     const member = (await button.guild?.members.fetch())?.get(memberId)!;
     const guild = await p.guild.findFirst({
@@ -76,7 +76,7 @@ export default commandModule({
               const newEmbed = new EmbedBuilder({
                 author: {
                   name: 'New member was banned!',
-                  icon_url: c.user!.displayAvatarURL()!
+                  icon_url: client.user!.displayAvatarURL()!
                 },
                 title: member.user.username,
                 thumbnail: { url: member.avatarURL()! },
@@ -130,7 +130,7 @@ export default commandModule({
               const newEmbed = new EmbedBuilder({
                 author: {
                   name: 'New member was kicked!',
-                  icon_url: member.client.user.displayAvatarURL()!
+                  icon_url: client.user!.displayAvatarURL()!
                 },
                 title: member.user.username,
                 thumbnail: { url: member.avatarURL()! },
@@ -163,7 +163,7 @@ export default commandModule({
         const newEmbed = new EmbedBuilder({
           author: {
             name: 'New member verified!',
-            icon_url: member.client.user.displayAvatarURL()!
+            icon_url: client.user!.displayAvatarURL()!
           },
           title: member.user.username,
           thumbnail: { url: member.avatarURL()! },

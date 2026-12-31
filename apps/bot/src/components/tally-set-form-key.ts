@@ -10,7 +10,7 @@ import {
 export default commandModule({
     type: CommandType.Modal,
     name: "tally-set-form-key",
-    async execute(ctx, { params, deps: { prisma } }) {
+    async execute(ctx, { params, deps: { "@sern/client": client, prisma } }) {
         const setup = ctx.guildId
             ? consumePendingFormSetup(params ?? "", ctx.user.id, ctx.guildId)
             : null;
@@ -42,7 +42,7 @@ export default commandModule({
 
         try {
             await publishTallySetupPanel(
-                ctx.client,
+                client,
                 prisma,
                 registration.route.id,
                 registration.destinationChannelId,

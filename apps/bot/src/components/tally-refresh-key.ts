@@ -9,7 +9,7 @@ import {
 export default commandModule({
     type: CommandType.Modal,
     name: "tally-refresh-key",
-    async execute(ctx, { params, deps: { prisma } }) {
+    async execute(ctx, { params, deps: { "@sern/client": client, prisma } }) {
         const routeId = params?.split("/")[0];
         if (!routeId || !ctx.guildId) {
             return ctx.reply({
@@ -36,7 +36,7 @@ export default commandModule({
         const apiKey = ctx.fields.getTextInputValue("api-key").trim();
         await ctx.deferReply({ flags: MessageFlags.Ephemeral });
         try {
-            const result = await refreshTallyForm(ctx.client, prisma, route.id, apiKey);
+            const result = await refreshTallyForm(client, prisma, route.id, apiKey);
             if (!result) {
                 return ctx.editReply(
                     "A submission check is already running or the bot is still starting. Try again shortly. Your API key was not saved or displayed.",

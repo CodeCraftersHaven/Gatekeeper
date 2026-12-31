@@ -11,7 +11,7 @@ import {
     type Message,
     type ModalSubmitInteraction,
 } from "discord.js";
-import { hasPremiumAccess, isOwner } from "./premium.js";
+import { hasPremiumAccess, isOwner, replyPremiumRequired } from "./premium.js";
 
 const POLL_INTERVAL_MS = 5 * 60 * 1000;
 const YOUTUBE_URL_PATTERN = /https?:\/\/[^\s<>"']+/gi;
@@ -195,10 +195,7 @@ export async function handleYoutubeUploadSetupMessage(
     }
 
     if (!(await hasPremiumAccess(prisma, interaction.user.id, interaction.guildId))) {
-        await interaction.reply({
-            content: "YouTube upload alerts are a premium feature. Use `/premium subscribe` to get premium.",
-            flags: MessageFlags.Ephemeral,
-        });
+        await replyPremiumRequired(interaction, "YouTube upload alerts are a premium feature. Use `/premium subscribe` to get premium.");
         return true;
     }
 

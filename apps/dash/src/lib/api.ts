@@ -164,6 +164,26 @@ export const saveTemporaryVoiceSetup = (guildId: string, setup: Pick<TemporaryVo
     body: JSON.stringify(setup),
   });
 
+export type BotProfileSettings = {
+  gID: string;
+  nickname: string;
+  avatarUrl: string;
+  bannerUrl: string;
+  bio: string;
+  updatedBy: string;
+  updatedAt: string;
+};
+export const getBotProfileSettings = (guildId: string) =>
+  apiFetch<{ settings: BotProfileSettings | null; premium: boolean }>(`/guilds/${guildId}/bot-profile`);
+export const saveBotProfileSettings = (guildId: string, changes: Pick<BotProfileSettings, "nickname" | "avatarUrl" | "bannerUrl" | "bio">) =>
+  apiFetch<{ settings: BotProfileSettings }>(`/guilds/${guildId}/bot-profile`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+export const resetBotProfileSettings = (guildId: string) =>
+  apiFetch<{ settings: BotProfileSettings }>(`/guilds/${guildId}/bot-profile`, { method: "DELETE" });
+
 // Container APIs
 export const getContainers = (guildId: string) => apiFetch<Container[]>(`/guilds/${guildId}/containers`);
 export const getContainer = (guildId: string, containerId: string) => apiFetch<Container>(`/guilds/${guildId}/containers/${containerId}`);

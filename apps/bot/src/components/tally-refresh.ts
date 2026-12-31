@@ -13,7 +13,7 @@ import {
 export default commandModule({
     type: CommandType.Button,
     name: "tally-refresh",
-    async execute(ctx, { params, deps: { prisma } }) {
+    async execute(ctx, { params, deps: { "@sern/client": client, prisma } }) {
         const routeId = params?.split("/")[0];
         if (!routeId) return ctx.reply({ content: "This Tally refresh control is invalid.", flags: MessageFlags.Ephemeral });
         let route = await prisma.tallyFormRoute.findUnique({ where: { id: routeId }, include: { credential: true } });
@@ -81,7 +81,7 @@ export default commandModule({
         try {
             const apiKey = await getSavedTallyApiKey(prisma, credential.id);
             if (!apiKey) return ctx.editReply("The saved key is no longer available.");
-            const result = await refreshTallyForm(ctx.client, prisma, route.id, apiKey);
+            const result = await refreshTallyForm(client, prisma, route.id, apiKey);
             if (!result) return ctx.editReply("A submission check is already running or the bot is still starting. Try again shortly.");
             if (result.busy) return ctx.editReply("A Tally check is already running for this form. Try again shortly.");
             return ctx.editReply(`Tally refresh: ${result.fetched} new, ${result.delivered} delivered, ${result.failed} failed, ${result.remaining} queued.`);

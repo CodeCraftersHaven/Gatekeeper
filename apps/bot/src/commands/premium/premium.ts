@@ -6,9 +6,7 @@ import {
     ButtonStyle,
     MessageFlags,
 } from "discord.js";
-import { ButtonStyle as DiscordButtonStyle, ComponentType } from "discord-api-types/v10";
-import type { APIActionRowComponent, APIButtonComponentWithSKUId } from "discord-api-types/v10";
-import { env, getPremiumSkuIds, hasPremiumAccess } from "#utils";
+import { env, getPremiumSkuIds, hasPremiumAccess, premiumButtonRows, replyPremiumRequired } from "#utils";
 
 export default commandModule({
     type: CommandType.Slash,
@@ -37,15 +35,16 @@ export default commandModule({
             ],
         },
     ],
-    async execute(ctx, { deps: { prisma } }) {
+    async execute(ctx, { deps: { "@sern/client": client, prisma } }) {
         const hasPremium = await hasPremiumAccess(prisma, ctx.user.id, ctx.guildId ?? undefined);
         const subcommand = ctx.options.getSubcommand();
 
         if (subcommand === "status") {
+            if (!hasPremium) {
+                return replyPremiumRequired(ctx.interaction, "You do not currently have Gatekeeper premium. Use `/premium subscribe` to subscribe.");
+            }
             return ctx.reply({
-                content: hasPremium
-                    ? "You have access to Gatekeeper premium."
-                    : "You do not currently have Gatekeeper premium. Use `/premium subscribe` to subscribe.",
+                content: "You have access to Gatekeeper premium.",
                 flags: MessageFlags.Ephemeral,
             });
         }
@@ -59,7 +58,7 @@ export default commandModule({
 
         const provider = ctx.options.getString("provider", true);
         if (provider === "discord") {
-            const skuIds = [...await getPremiumSkuIds(ctx.client)];
+            const skuIds = [...await getPremiumSkuIds(client)];
             if (skuIds.length === 0) {
                 return ctx.reply({
                     content: "No Discord subscription SKU is available for this application yet.",
@@ -73,21 +72,9 @@ export default commandModule({
                 });
             }
 
-            const components: APIActionRowComponent<APIButtonComponentWithSKUId>[] = [];
-            for (let index = 0; index < skuIds.length; index += 5) {
-                components.push({
-                    type: ComponentType.ActionRow,
-                    components: skuIds.slice(index, index + 5).map((skuId) => ({
-                        type: ComponentType.Button,
-                        style: DiscordButtonStyle.Premium,
-                        sku_id: skuId,
-                    })),
-                });
-            }
-
             return ctx.reply({
                 content: "Choose a Discord premium subscription:",
-                components,
+                components: premiumButtonRows(skuIds),
                 flags: MessageFlags.Ephemeral,
             });
         }

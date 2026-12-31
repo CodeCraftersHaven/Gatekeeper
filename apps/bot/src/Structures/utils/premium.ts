@@ -1,7 +1,8 @@
 import { PremiumProvider, type PrismaClient } from "@prisma/client";
 import { env } from "@gatekeeper/config";
-import type { Client, Entitlement } from "discord.js";
-import { SKUType } from "discord-api-types/v10";
+import { MessageFlags, type ChatInputCommandInteraction, type Client, type Entitlement, type ModalSubmitInteraction } from "discord.js";
+import { ButtonStyle, ComponentType, SKUType } from "discord-api-types/v10";
+import type { APIActionRowComponent, APIButtonComponentWithSKUId } from "discord-api-types/v10";
 
 const SKU_CACHE_MS = 10 * 60 * 1000;
 let premiumSkuCache: { ids: Set<string>; expiresAt: number } | null = null;
@@ -31,6 +32,38 @@ export async function getPremiumSkuIds(client: Client) {
     } finally {
         if (premiumSkuFetch === fetch) premiumSkuFetch = null;
     }
+}
+
+export function premiumButtonRows(skuIds: Iterable<string>): APIActionRowComponent<APIButtonComponentWithSKUId>[] {
+    const ids = [...skuIds];
+    const rows: APIActionRowComponent<APIButtonComponentWithSKUId>[] = [];
+    for (let index = 0; index < Math.min(ids.length, 25); index += 5) {
+        rows.push({
+            type: ComponentType.ActionRow,
+            components: ids.slice(index, index + 5).map((skuId) => ({
+                type: ComponentType.Button,
+                style: ButtonStyle.Premium,
+                sku_id: skuId,
+            })),
+        });
+    }
+    return rows;
+}
+
+export async function replyPremiumRequired(
+    interaction: ChatInputCommandInteraction | ModalSubmitInteraction,
+    content: string,
+) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    let components: APIActionRowComponent<APIButtonComponentWithSKUId>[] = [];
+    try {
+        const skuIds = await getPremiumSkuIds(interaction.client);
+        if (skuIds.size > 25) console.warn("[Premium] Only the first 25 subscription SKUs can be displayed.");
+        components = premiumButtonRows(skuIds);
+    } catch (error) {
+        console.error("[Premium] Could not load Discord subscription SKUs:", error);
+    }
+    return interaction.editReply({ content, components });
 }
 
 export async function hasPremiumAccess(prisma: PrismaClient, userId: string, guildId?: string) {

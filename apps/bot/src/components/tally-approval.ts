@@ -9,8 +9,7 @@ import {
 
 export default commandModule({
     type: CommandType.Button,
-    name: "tally-approval",
-    async execute(ctx, { params, deps: { prisma } }) {
+    async execute(ctx, { params, deps: { "@sern/client": client, prisma } }) {
         const [requestId, action] = params?.split("/") ?? [];
         if (!requestId || (action !== "approve" && action !== "deny") || !ctx.guild) {
             return ctx.reply({ content: "This approval request is invalid.", flags: MessageFlags.Ephemeral });
@@ -61,7 +60,7 @@ export default commandModule({
             }
             const apiKey = await getSavedTallyApiKey(prisma, request.credentialId);
             if (!apiKey) return ctx.editReply({ content: "The saved key is no longer available.", components: [] });
-            const result = await refreshTallyForm(ctx.client, prisma, request.routeId, apiKey);
+            const result = await refreshTallyForm(client, prisma, request.routeId, apiKey);
             if (!result || result.busy) return ctx.editReply({ content: "A Tally check is already running. Please retry.", components: [] });
             return ctx.editReply({
                 content: `Tally refresh complete: ${result.fetched} new, ${result.delivered} delivered, ${result.failed} failed, ${result.remaining} queued.`,

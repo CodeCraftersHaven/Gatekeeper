@@ -394,6 +394,17 @@ model WelcomeSettings {
     containerSeparators  Boolean @default(true)
 }
 
+/** Per-server customization of the bot's own guild member profile (nickname, avatar, banner, bio). Premium feature. */
+model BotProfileSettings {
+    gID       String   @id @unique
+    nickname  String   @default("")
+    avatarUrl String   @default("")
+    bannerUrl String   @default("")
+    bio       String   @default("")
+    updatedBy String   @default("")
+    updatedAt DateTime @updatedAt
+}
+
 model CustomWelcomeMessages {
     memberId      String   @id @unique
     random        Boolean

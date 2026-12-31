@@ -17,7 +17,7 @@ function statusContainer(message: string, color: number): ContainerBuilder {
 export default commandModule({
     type: CommandType.Button,
     name: "fb",
-    async execute(ctx, { params, deps: { prisma } }) {
+    async execute(ctx, { params, deps: { "@sern/client": client, prisma } }) {
         const [draftId, action] = params!.split("/");
 
         const draft = await prisma.container.findUnique({ where: { id: draftId } });
@@ -57,7 +57,7 @@ export default commandModule({
                     });
                 }
 
-                const channel = await ctx.client.channels.fetch(draft.channelId).catch(() => null);
+                const channel = await client.channels.fetch(draft.channelId).catch(() => null);
                 if (!channel || !channel.isTextBased() || !("messages" in channel)) {
                     return ctx.followUp({
                         content: `❌ Could not access the channel <#${draft.channelId}> to remove this container's message.`,
@@ -120,7 +120,7 @@ export default commandModule({
                 });
             }
 
-            const channel = await ctx.client.channels.fetch(draft.channelId).catch(() => null);
+            const channel = await client.channels.fetch(draft.channelId).catch(() => null);
             if (!channel || !channel.isTextBased() || !("send" in channel)) {
                 return ctx.followUp({
                     content: `❌ Could not find a valid text channel for ID \`${draft.channelId}\`.`,

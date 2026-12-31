@@ -5,11 +5,11 @@ import { buildEditorPayload } from "#utils";
 export default commandModule({
     type: CommandType.StringSelect,
     name: "cl",
-    async execute(ctx, { params, deps: { prisma } }) {
+    async execute(ctx, { params, deps: { "@sern/client": client, prisma } }) {
         const guildId = params!;
         const containerId = ctx.values[0]!;
 
-        const targetGuild = await ctx.client.guilds.fetch(guildId).catch(() => null);
+        const targetGuild = await client.guilds.fetch(guildId).catch(() => null);
         const member = targetGuild
             ? await targetGuild.members.fetch(ctx.user.id).catch(() => null)
             : null;

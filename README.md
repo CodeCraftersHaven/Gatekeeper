@@ -602,7 +602,10 @@ grant access to all members in that server. A user's YouTube alert setup is
 still limited to one server. `/premium status` checks access in the current
 server and `/premium subscribe provider:<Discord|Stripe>` starts a subscription.
 Discord subscriptions use the recurring subscription SKUs fetched from the
-Discord application. Stripe uses a recurring $0.50 USD
+Discord application. Premium-required responses also include Discord purchase
+buttons when subscription SKUs are available; the message still offers
+`/premium subscribe` for Stripe or when Discord SKUs cannot be loaded.
+Stripe uses a recurring $0.50 USD
 Payment Link, configured as `STRIPE_PAYMENT_LINK_URL`, and the matching
 `STRIPE_PREMIUM_PRICE_ID`. Configure `STRIPE_SECRET_KEY` and
 `STRIPE_WEBHOOK_SECRET` as well, then register
@@ -620,6 +623,36 @@ the database schema and regenerate the Prisma client after deploying the feature
 npm run database:generate
 npm run database:db-push
 ```
+
+### Bot Profile Customization (Premium)
+
+Server administrators can give the bot a different nickname, avatar, banner,
+and about me ("bio") in their own server without changing it anywhere else.
+This uses Discord's per-server member profile for bots; a bot's username
+itself is global and cannot differ per server, so the nickname is the
+per-server equivalent of a "username" shown in member lists, mentions, and
+chat.
+
+```text
+/bot-profile view
+/bot-profile set nickname:<name> avatar_url:<image URL> banner_url:<image URL> bio:<about me>
+/bot-profile reset field:<all|nickname|avatar|banner|bio>
+```
+
+`set` only requires permission to supply the fields you want to change; any
+omitted field keeps its current value. `reset` clears one field (or
+everything, the default) back to the bot's global default. Changing the
+nickname requires the bot to have the Change Nickname permission in that
+server; avatar, banner, and bio do not need an extra permission. Avatar and
+banner must be direct `http(s)://` image URLs. Nicknames are limited to 32
+characters and the about me text to 190 characters, matching Discord's own
+limits. Both commands require the Manage Server permission and an active
+premium subscription (checked the same way as YouTube upload alerts); bot
+owners listed in `OWNER_IDS` bypass the premium check.
+
+Administrators can manage the same settings from the Bot Profile page in the
+dashboard, including a live preview of the nickname, avatar, banner, and about
+me before saving, and a one-click reset back to the bot's defaults.
 
 ### Statistics and Channel Counters
 

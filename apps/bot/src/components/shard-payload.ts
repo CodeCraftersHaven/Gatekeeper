@@ -5,7 +5,7 @@ import { buildShardsPayload } from "#utils";
 export default commandModule({
     type: CommandType.Button,
     name: "sp",
-    async execute(ctx, { params }) {
+    async execute(ctx, { params, deps: { "@sern/client": client } }) {
         const [ownerId, pageStr] = params!.split("/");
 
         if (ctx.user.id !== ownerId) {
@@ -18,6 +18,6 @@ export default commandModule({
         await ctx.deferUpdate();
 
         const page = Number.parseInt(pageStr ?? "0", 10) || 0;
-        return ctx.editReply(await buildShardsPayload(ctx.client, ownerId, page));
+        return ctx.editReply(await buildShardsPayload(client, ownerId, page));
     },
 });

@@ -173,6 +173,45 @@ export function getBotGuildRoles(guildId: string) {
   return discordFetch<GuildRole[]>(`/guilds/${guildId}/roles`, env.DISCORD_TOKEN, "Bot");
 }
 
+async function imageUrlToDataUri(url: string): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Could not download the image: HTTP ${res.status}`);
+  const contentType = res.headers.get("content-type")?.split(";")[0] || "image/png";
+  const buffer = Buffer.from(await res.arrayBuffer());
+  return `data:${contentType};base64,${buffer.toString("base64")}`;
+}
+
+export type BotGuildProfileChanges = {
+  nick?: string | null;
+  avatarUrl?: string | null;
+  bannerUrl?: string | null;
+  bio?: string | null;
+};
+
+/** Updates the bot's own per-server nickname/avatar/banner/bio. Image URLs are downloaded and sent as Discord requires. */
+export async function updateBotGuildProfile(guildId: string, changes: BotGuildProfileChanges) {
+  const body: Record<string, string | null> = {};
+  if (changes.nick !== undefined) body.nick = changes.nick;
+  if (changes.avatarUrl !== undefined) {
+    body.avatar = changes.avatarUrl === null ? null : await imageUrlToDataUri(changes.avatarUrl);
+  }
+  if (changes.bannerUrl !== undefined) {
+    body.banner = changes.bannerUrl === null ? null : await imageUrlToDataUri(changes.bannerUrl);
+  }
+  if (changes.bio !== undefined) body.bio = changes.bio;
+
+  return discordFetch<{ nick: string | null; avatar: string | null; banner: string | null }>(
+    `/guilds/${guildId}/members/@me`,
+    env.DISCORD_TOKEN,
+    "Bot",
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+}
+
 export async function createBotEmbedMessage(channelId: string, title: string, description: string) {
   return discordFetch<{ id: string }>(`/channels/${channelId}/messages`, env.DISCORD_TOKEN, "Bot", {
     method: "POST",

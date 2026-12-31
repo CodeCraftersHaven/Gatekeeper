@@ -31,6 +31,9 @@ import {
     type YoutubeUploadSetup,
     getTemporaryVoiceSetup,
     saveTemporaryVoiceSetup,
+    getBotProfileSettings,
+    saveBotProfileSettings,
+    resetBotProfileSettings,
 } from "../lib/api";
 
 const defaultWelcomeBackgroundUrl = "https://i.imgur.com/Elc3vro.png";
@@ -97,6 +100,11 @@ const systemGroups = {
     youtubeUploads: {
         label: "YouTube upload alerts",
         description: "Set up YouTube upload notifications and customize their message.",
+        fields: [] as Array<keyof GuildSettings>,
+    },
+    botProfile: {
+        label: "Bot profile",
+        description: "Customize the bot's nickname, avatar, banner, and about me just for this server. Premium feature.",
         fields: [] as Array<keyof GuildSettings>,
     },
     temporaryVoice: {
@@ -242,6 +250,10 @@ export function GuildManagement() {
     const [youtubeSubscription, setYoutubeSubscription] = useState<YoutubeUploadSetup | null>(null);
     const [youtubeLoading, setYoutubeLoading] = useState(false);
     const [temporaryVoiceSetup, setTemporaryVoiceSetup] = useState({ triggerChannelId: "", categoryId: "", defaultUserLimit: 0 });
+    const [botProfileDraft, setBotProfileDraft] = useState({ nickname: "", avatarUrl: "", bannerUrl: "", bio: "" });
+    const [botProfileUpdatedAt, setBotProfileUpdatedAt] = useState<string | null>(null);
+    const [botProfilePremium, setBotProfilePremium] = useState(true);
+    const [botProfileLoading, setBotProfileLoading] = useState(false);
 
     useEffect(() => {
         if (!guildId) return;
@@ -354,6 +366,24 @@ export function GuildManagement() {
             .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load temporary voice setup."));
     }, [guildId, activeSystem]);
 
+    useEffect(() => {
+        if (!guildId || activeSystem !== "botProfile") return;
+        setBotProfileLoading(true);
+        getBotProfileSettings(guildId)
+            .then(({ settings, premium }) => {
+                setBotProfilePremium(premium);
+                setBotProfileDraft({
+                    nickname: settings?.nickname ?? "",
+                    avatarUrl: settings?.avatarUrl ?? "",
+                    bannerUrl: settings?.bannerUrl ?? "",
+                    bio: settings?.bio ?? "",
+                });
+                setBotProfileUpdatedAt(settings?.updatedAt ?? null);
+            })
+            .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load the bot's profile settings."))
+            .finally(() => setBotProfileLoading(false));
+    }, [guildId, activeSystem]);
+
     const welcomeBackgroundUrl = settings.welcomeBackgroundUrl?.trim() || defaultWelcomeBackgroundUrl;
     const previewBackgroundUrl = backgroundImageFailed ? defaultWelcomeBackgroundUrl : welcomeBackgroundUrl;
     const previewAvatarUrl = user ? avatarUrl(user) : "https://cdn.discordapp.com/embed/avatars/0.png";
@@ -383,6 +413,10 @@ export function GuildManagement() {
         if (!guildId) return;
         if (activeSystem === "youtubeUploads") {
             await saveYoutubeSetup();
+            return;
+        }
+        if (activeSystem === "botProfile") {
+            await saveBotProfile();
             return;
         }
         if (activeSystem === "temporaryVoice") {
@@ -490,6 +524,50 @@ export function GuildManagement() {
             setNotice("YouTube upload alert removed.");
         } catch (err) {
             setError(err instanceof ApiError ? err.message : "Failed to remove YouTube upload setup.");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const saveBotProfile = async () => {
+        if (!guildId || !botProfilePremium) return;
+        setSaving(true);
+        setError(null);
+        setNotice(null);
+        try {
+            const { settings } = await saveBotProfileSettings(guildId, botProfileDraft);
+            setBotProfileDraft({
+                nickname: settings.nickname,
+                avatarUrl: settings.avatarUrl,
+                bannerUrl: settings.bannerUrl,
+                bio: settings.bio,
+            });
+            setBotProfileUpdatedAt(settings.updatedAt);
+            setNotice("Bot profile saved for this server.");
+        } catch (err) {
+            setError(err instanceof ApiError ? err.message : "Failed to save the bot's profile settings.");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const resetBotProfile = async () => {
+        if (!guildId || !window.confirm("Reset the bot's nickname, avatar, banner, and about me back to their defaults in this server?")) return;
+        setSaving(true);
+        setError(null);
+        setNotice(null);
+        try {
+            const { settings } = await resetBotProfileSettings(guildId);
+            setBotProfileDraft({
+                nickname: settings.nickname,
+                avatarUrl: settings.avatarUrl,
+                bannerUrl: settings.bannerUrl,
+                bio: settings.bio,
+            });
+            setBotProfileUpdatedAt(settings.updatedAt);
+            setNotice("Bot profile reset to its default in this server.");
+        } catch (err) {
+            setError(err instanceof ApiError ? err.message : "Failed to reset the bot's profile settings.");
         } finally {
             setSaving(false);
         }
@@ -615,8 +693,8 @@ export function GuildManagement() {
                                 <p className="mt-2 text-slate-400">{activeSystem ? systemGroups[activeSystem].description : "Configure Gatekeeper systems and the channels they use."}</p>
                             </div>
                             <div className="flex flex-wrap justify-end gap-3">
-                                {activeSystem && activeSystem !== "youtubeUploads" && <button type="button" onClick={() => void disableSystem()} disabled={saving} className="rounded-lg border border-red-400/40 px-5 py-2.5 text-sm font-semibold text-red-300 transition hover:border-red-300 hover:text-red-200 disabled:cursor-wait disabled:opacity-60">Disable system</button>}
-                                <button type="button" onClick={() => void save()} disabled={saving || (activeSystem === "youtubeUploads" && (youtubeLoading || Boolean(youtubeSubscription && youtubeSubscription.guildId !== guildId)))} className="rounded-lg bg-discord-green px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-discord-green/90 disabled:cursor-wait disabled:opacity-60">
+                                {activeSystem && activeSystem !== "youtubeUploads" && activeSystem !== "botProfile" && <button type="button" onClick={() => void disableSystem()} disabled={saving} className="rounded-lg border border-red-400/40 px-5 py-2.5 text-sm font-semibold text-red-300 transition hover:border-red-300 hover:text-red-200 disabled:cursor-wait disabled:opacity-60">Disable system</button>}
+                                <button type="button" onClick={() => void save()} disabled={saving || (activeSystem === "youtubeUploads" && (youtubeLoading || Boolean(youtubeSubscription && youtubeSubscription.guildId !== guildId))) || (activeSystem === "botProfile" && (botProfileLoading || !botProfilePremium))} className="rounded-lg bg-discord-green px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-discord-green/90 disabled:cursor-wait disabled:opacity-60">
                                     {saving ? "Saving…" : "Save changes"}
                                 </button>
                             </div>
@@ -644,7 +722,7 @@ export function GuildManagement() {
                             </Link>
                         </section>}
 
-                        {activeSystem && activeSystem !== "reactionRoles" && activeSystem !== "stickies" && activeSystem !== "youtubeUploads" && <section className="mt-8 grid gap-5 md:grid-cols-2">
+                        {activeSystem && activeSystem !== "reactionRoles" && activeSystem !== "stickies" && activeSystem !== "youtubeUploads" && activeSystem !== "botProfile" && <section className="mt-8 grid gap-5 md:grid-cols-2">
                             {channelFields.filter((field) => systemGroups[activeSystem].fields.includes(field.key)).map((field) => (
                                 <label key={field.key} className="rounded-2xl border border-white/10 bg-white/5 p-5">
                                     <span className="block font-semibold text-white">{field.label}</span>
@@ -836,6 +914,52 @@ export function GuildManagement() {
                                     <div className="overflow-hidden self-start rounded-2xl border border-[#1e1f22] bg-[#313338] text-[#dbdee1] shadow-xl">
                                         <div className="flex items-center gap-2 border-b border-[#1e1f22] bg-[#2b2d31] px-4 py-3"><span className="text-xl text-[#949ba4]">#</span><span className="font-semibold text-white">{channels.find((channel) => channel.id === youtubeSetup.channelId)?.name || "youtube-alerts"}</span><span className="ml-auto text-xs text-[#949ba4]">Live preview</span></div>
                                         <div className="flex gap-3 p-5"><div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#5865f2] font-bold text-white">G</div><div className="min-w-0"><div className="flex items-center gap-2"><span className="font-semibold text-white">Gatekeeper</span><span className="rounded bg-[#5865f2] px-1 py-0.5 text-[0.65rem] font-semibold text-white">BOT</span></div><p className="mt-2 whitespace-pre-wrap break-words text-sm text-[#dbdee1]">{youtubePreviewMessage || <span className="text-[#949ba4]">Your message preview will appear here.</span>}</p></div></div>
+                                    </div>
+                                </div>
+                            </>}
+                        </section>}
+
+                        {activeSystem === "botProfile" && <section className="mt-8 space-y-5">
+                            {botProfileLoading ? <div className="flex items-center gap-3 py-8 text-slate-400"><Spinner /> Loading bot profile…</div> : <>
+                                {!botProfilePremium && <div className="rounded-2xl border border-amber-400/20 bg-amber-400/10 p-5 text-sm text-amber-100">
+                                    Customizing the bot's profile for this server is a premium feature. Subscribe with <code className="text-amber-200">/premium subscribe</code> in Discord, then come back here to set it up.
+                                </div>}
+                                <div className="grid gap-5 lg:grid-cols-2">
+                                    <fieldset disabled={!botProfilePremium} className="rounded-2xl border border-white/10 bg-white/5 p-5 disabled:opacity-60">
+                                        <h2 className="font-semibold text-white">Profile for this server</h2>
+                                        <p className="mt-1 text-sm text-slate-400">Overrides the bot's nickname, avatar, banner, and about me only in this server. Leave a field blank to use the bot's default.</p>
+                                        <label className="mt-4 block text-sm text-slate-300">Nickname
+                                            <input value={botProfileDraft.nickname} onChange={(event) => setBotProfileDraft((current) => ({ ...current, nickname: event.target.value }))} maxLength={32} placeholder="Gatekeeper" className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-white" />
+                                        </label>
+                                        <label className="mt-4 block text-sm text-slate-300">Avatar image URL
+                                            <input value={botProfileDraft.avatarUrl} onChange={(event) => setBotProfileDraft((current) => ({ ...current, avatarUrl: event.target.value }))} placeholder="https://example.com/avatar.png" className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-white" />
+                                        </label>
+                                        <label className="mt-4 block text-sm text-slate-300">Banner image URL
+                                            <input value={botProfileDraft.bannerUrl} onChange={(event) => setBotProfileDraft((current) => ({ ...current, bannerUrl: event.target.value }))} placeholder="https://example.com/banner.png" className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-white" />
+                                        </label>
+                                        <label className="mt-4 block text-sm text-slate-300">About me
+                                            <textarea value={botProfileDraft.bio} onChange={(event) => setBotProfileDraft((current) => ({ ...current, bio: event.target.value }))} maxLength={190} rows={4} placeholder="What the bot does in this server…" className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white" />
+                                        </label>
+                                        {botProfileUpdatedAt && <p className="mt-3 text-xs text-slate-500">Last saved {new Date(botProfileUpdatedAt).toLocaleString()}.</p>}
+                                        <button type="button" onClick={() => void resetBotProfile()} disabled={saving} className="mt-5 rounded-lg border border-red-400/40 px-4 py-2.5 text-sm font-semibold text-red-300 hover:border-red-300 disabled:opacity-60">Reset to default</button>
+                                    </fieldset>
+
+                                    <div className="self-start rounded-2xl border border-[#1e1f22] bg-[#313338] text-[#dbdee1] shadow-xl">
+                                        {botProfileDraft.bannerUrl && <img src={botProfileDraft.bannerUrl} alt="" className="h-24 w-full rounded-t-2xl object-cover" />}
+                                        <div className="flex items-start gap-3 p-5">
+                                            <img
+                                                src={botProfileDraft.avatarUrl || "https://cdn.discordapp.com/embed/avatars/0.png"}
+                                                alt=""
+                                                className={`h-16 w-16 shrink-0 rounded-full object-cover ${botProfileDraft.bannerUrl ? "-mt-10 border-4 border-[#313338]" : ""}`}
+                                            />
+                                            <div className="min-w-0 pt-1">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="font-semibold text-white">{botProfileDraft.nickname || "Gatekeeper"}</span>
+                                                    <span className="rounded bg-[#5865f2] px-1 py-0.5 text-[0.65rem] font-semibold text-white">BOT</span>
+                                                </div>
+                                                <p className="mt-2 whitespace-pre-wrap break-words text-sm text-[#dbdee1]">{botProfileDraft.bio || <span className="text-[#949ba4]">No about me set for this server.</span>}</p>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             </>}
