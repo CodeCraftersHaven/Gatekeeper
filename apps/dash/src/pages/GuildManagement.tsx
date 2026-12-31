@@ -998,7 +998,7 @@ export function GuildManagement() {
                         {activeSystem === "serverStats" && <section className="mt-5 space-y-5">
                             <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
                                 <h2 className="font-semibold text-white">Server stats voice channels</h2>
-                                <p className="mt-1 text-sm text-slate-400">Unverified users have only the configured non-verified role. They are counted separately and excluded from total members and users.</p>
+                                <p className="mt-1 text-sm text-slate-400">Total members includes users, unverified members, and bots. Members with the configured non-verified role are counted separately from other users, even if they have other roles.</p>
                                 <div className="mt-4 grid gap-4 md:grid-cols-3">
                                     {([["statsAllChannel", "Total Members"], ["statsUsersChannel", "Users"], ["statsBotsChannel", "Bots"]] as Array<[keyof GuildSettings, string]>).map(([key, label]) => <label key={key} className="block text-sm text-slate-300">{label}
                                         <select value={String(settings[key] ?? "")} onChange={(event) => updateSetting(key, event.target.value)} className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white">

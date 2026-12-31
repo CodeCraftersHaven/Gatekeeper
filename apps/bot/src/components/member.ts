@@ -197,8 +197,8 @@ export default commandModule({
             }
           });
 
-          await channelUpdater(member.guild);
           await member.roles.remove(guild.nonVerifiedRoleId);
+          await channelUpdater(member.guild);
         });
         break;
     }

@@ -13,6 +13,7 @@ import {
 } from 'discord.js';
 import { logger } from './adapters/logger.js';
 import { env } from '@gatekeeper/config';
+import { getServerMemberCounts } from './server-stats.js';
 
 export enum IntegrationContextType {
   GUILD = 0,
@@ -203,18 +204,7 @@ export async function channelUpdater(guild: Guild): Promise<any> {
   }
 
   const guildSettings = await prisma.guild.findUnique({ where: { gID: guild.id }, select: { nonVerifiedRoleId: true } });
-  const unverifiedRoleId = guildSettings?.nonVerifiedRoleId ?? '';
-  const unverifiedMembers = guild.members.cache.filter(member => {
-    if (member.user.bot || !unverifiedRoleId || !member.roles.cache.has(unverifiedRoleId)) return false;
-    return member.roles.cache.filter(role => role.id !== guild.id).size === 1;
-  }).size;
-  const humanCount = guild.members.cache.filter(member => !member.user.bot).size;
-  const counts = {
-    allCount: Math.max(0, Number(guild.memberCount) - unverifiedMembers),
-    userCount: Math.max(0, humanCount - unverifiedMembers),
-    botCount: Number(guild.members.cache.filter(member => member.user.bot).size),
-    unverifiedCount: unverifiedMembers,
-  };
+  const counts = getServerMemberCounts(guild, guildSettings?.nonVerifiedRoleId ?? '');
 
   const total = guild?.channels.cache.get(db.allCountChan!) as BaseGuildVoiceChannel;
   const users = guild?.channels.cache.get(db.userCountChan!) as BaseGuildVoiceChannel;

@@ -2,6 +2,7 @@ import { eventModule, EventType, Service } from "@sern/handler";
 import { ActivityType, Events, PresenceUpdateStatus } from "discord.js";
 import { channelUpdater, startStreamWatcher, startTallySubmissionWorker, startTallyUpdateWatcher, startYoutubeUploadWatcher } from "#utils";
 import type { Gatekeeper } from "#Gatekeeper";
+import { getServerMemberCounts } from "../Structures/utils/server-stats.js";
 
 export default eventModule({
   name: Events.ClientReady,
@@ -59,20 +60,7 @@ export default eventModule({
               where: { gID: guild.id },
               select: { nonVerifiedRoleId: true },
             });
-            const unverifiedRoleId = settings?.nonVerifiedRoleId ?? "";
-            const unverifiedCount = guild.members.cache.filter(
-              (member) =>
-                !member.user.bot &&
-                Boolean(unverifiedRoleId) &&
-                member.roles.cache.has(unverifiedRoleId) &&
-                member.roles.cache.filter((role) => role.id !== guild.id).size === 1
-            ).size;
-            const userCount = Math.max(
-              0,
-              guild.members.cache.filter((member) => !member.user.bot).size - unverifiedCount
-            );
-            const botCount = guild.members.cache.filter((member) => member.user.bot).size;
-            const allCount = Math.max(0, guild.memberCount - unverifiedCount);
+            const counts = getServerMemberCounts(guild, settings?.nonVerifiedRoleId ?? "");
 
             await prisma.guild.upsert({
               where: { gID: guild.id },
@@ -81,8 +69,8 @@ export default eventModule({
             });
             await prisma.serverStats.upsert({
               where: { gID: guild.id },
-              update: { userCount, botCount, allCount, unverifiedCount },
-              create: { gID: guild.id, userCount, botCount, allCount, unverifiedCount },
+              update: counts,
+              create: { gID: guild.id, ...counts },
             });
             const stats = await prisma.serverStats.findUnique({ where: { gID: guild.id } });
             if (stats && stats.allCountChan && stats.userCountChan && stats.botCountChan) {
