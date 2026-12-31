@@ -17,10 +17,6 @@ import type { Container } from "@prisma/client";
 import type { ContainerBlock } from "@gatekeeper/types"
 import { getEmoji } from "#utils";
 
-/**
- * Builds the standalone ContainerBuilder from a Prisma Container record.
- * Used both by the live editor preview and when sending the final message.
- */
 export function buildFinalContainer(
     draft: Pick<Container, "accentColor" | "blocks">,
     options: { includeDisclaimer?: boolean } = {}
@@ -119,9 +115,6 @@ export function buildFinalContainer(
     return container;
 }
 
-/**
- * Helper to generate a clean, short preview label for the Manage Blocks dropdown.
- */
 function summarizeBlock(block: ContainerBlock, index: number): { label: string; description: string } {
     const pos = `#${index + 1}`;
     switch (block.type) {
@@ -153,9 +146,6 @@ function summarizeBlock(block: ContainerBlock, index: number): { label: string; 
     }
 }
 
-/**
- * Builds the full interactive Components V2 editor payload for editReply / update.
- */
 export async function buildEditorPayload(draft: Container) {
     const [textEmoji, separatorEmoji, galleryEmoji, sectionEmoji] = await Promise.all([
         getEmoji("text"),
@@ -192,7 +182,6 @@ export async function buildEditorPayload(draft: Container) {
         new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(addMenu),
     ];
 
-    // If blocks exist, add a second dropdown to edit, reorder, or delete any block (up to 25 options)
     const blocks = (Array.isArray(draft.blocks) ? draft.blocks : []) as unknown as ContainerBlock[];
     if (blocks.length > 0) {
         const manageMenu = new StringSelectMenuBuilder()
@@ -219,7 +208,7 @@ export async function buildEditorPayload(draft: Container) {
             .setLabel(draft.messageId ? "Update Message" : "Send")
             .setEmoji(draft.messageId ? "🔄" : "✅")
             .setStyle(ButtonStyle.Success)
-            .setDisabled(blocks.length === 0), // Prevents sending an empty container!
+            .setDisabled(blocks.length === 0),
         new ButtonBuilder()
             .setCustomId(`fb/${draft.id}/save`)
             .setLabel(draft.isSaved ? "Saved" : "Save")

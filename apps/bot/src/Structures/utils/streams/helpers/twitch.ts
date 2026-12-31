@@ -77,7 +77,6 @@ export async function fetchLiveStreams(logins: string[]): Promise<Map<string, Tw
     const accessToken = await getAppAccessToken();
     const clientId = env.TWITCH_CLIENT_ID;
 
-    // Twitch Helix allows max 100 user_login query params per request
     for (let i = 0; i < uniqueLogins.length; i += 100) {
         const chunk = uniqueLogins.slice(i, i + 100);
         const params = new URLSearchParams();

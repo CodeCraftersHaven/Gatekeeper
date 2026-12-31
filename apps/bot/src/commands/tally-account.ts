@@ -13,7 +13,6 @@ import { IntegrationContextType, publishConfig } from "#plugins";
 type Choice = { name: string; value: string };
 type Kind = "workspace" | "folder" | "member" | "invite";
 
-// Autocomplete fires per keystroke; Tally allows 100 requests a minute.
 const choiceCache = new Map<string, { expiresAt: number; choices: Choice[] }>();
 
 async function listWorkspaces(client: TallyClient) {
@@ -226,7 +225,6 @@ export default commandModule({
             ctx.interaction.editReply({
                 content,
                 components: [buildTallyConfirmation(userId, async () => {
-                    // Reopened so a key removed or switched off since asking is not used.
                     const client = await openTallyAccount(prisma, userId, keyId);
                     return client ? changed(await run(client)) : "That key is no longer available.";
                 })],

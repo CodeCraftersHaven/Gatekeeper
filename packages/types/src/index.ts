@@ -224,7 +224,6 @@ export interface HealthResponse {
     };
 }
 
-// Container Builder System
 export interface ContainerContent {
     title?: string;
     description?: string;
@@ -420,7 +419,7 @@ export type ContainerBlock =
     | {
         id: string;
         type: "section";
-        texts: string[]; // Discord allows 1 to 3 TextDisplay components inside a Section
+        texts: string[];
         accessory?:
         | {
             type: "thumbnail";
@@ -442,5 +441,5 @@ export type ContainerBlock =
             url: string;
             description?: string;
             spoiler?: boolean;
-        }>; // Discord allows 1 to 10 items per MediaGallery
+        }>;
     };

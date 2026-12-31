@@ -35,7 +35,6 @@ function toMarkdown(html: string): string {
             .replace(/<h\d[^>]*>/g, "\n**")
             .replace(/<\/h\d>/g, "**\n")
             .replace(/<li[^>]*>/g, "\n- ")
-            // The feed puts an endpoint and its description on separate lines.
             .replace(/\s*<br\s*\/?>\s*/g, " — ")
             .replace(/<\/?code[^>]*>/g, "`")
             .replace(/<\/p>/g, "\n")
@@ -46,13 +45,11 @@ function toMarkdown(html: string): string {
         .trim();
 }
 
-/** Returns the changelog entries oldest first. */
 export function parseTallyChangelog(xml: string): TallyUpdate[] {
     return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].reverse().map(([, item = ""]) => {
         const title = tag(item, "title");
         const content = tag(item, "content:encoded");
         return {
-            // Hashing the content also reports an entry that Tally edits later.
             key: createHash("sha256").update(`${title}\n${content}`).digest("hex"),
             title,
             link: tag(item, "link"),
@@ -85,7 +82,6 @@ export async function checkTallyUpdates(
         await (await client.users.fetch(userId)).send({ content, allowedMentions: { parse: [] } });
     };
 
-    // On the first run, confirm the watch instead of sending the whole history.
     if (seen.size === 0) {
         await send(`I'm now watching the Tally API changelog and will DM you about new entries. Latest: ${latest.title}\n<${latest.link}>`);
         await prisma.tallyApiUpdate.createMany({ data: updates.map(({ key }) => ({ key })), skipDuplicates: true });
@@ -93,7 +89,6 @@ export async function checkTallyUpdates(
     }
 
     for (const update of updates.filter(({ key }) => !seen.has(key))) {
-        // Recorded only once delivered, so a failed DM is retried next check.
         await send(message(update));
         await prisma.tallyApiUpdate.create({ data: { key: update.key } });
     }

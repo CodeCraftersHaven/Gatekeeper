@@ -9,9 +9,7 @@ async function stillSharesGuildWithBot(member: Pick<GuildMember, 'id' | 'guild' 
         try {
             await guild.members.fetch(member.id);
             return true;
-        } catch {
-            // Discord returns an unknown-member error when the user is not in this guild.
-        }
+        } catch {}
     }
     return false;
 }

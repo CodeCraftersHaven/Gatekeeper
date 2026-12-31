@@ -19,7 +19,6 @@ function isValidSignature(rawBody: Buffer, signature: unknown, secret: string): 
     return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-/** Maps option, row and column IDs to the text the respondent saw. */
 function textById(items: unknown): Map<unknown, string> {
     return new Map(
         (Array.isArray(items) ? items : []).flatMap((item): [unknown, string][] =>
@@ -46,7 +45,6 @@ function mapFields(fields: unknown[]) {
         .map((field) => `${String(field.key)}_`);
 
     return records
-        // Checkbox questions are followed by a redundant true/false field per option.
         .filter((field) =>
             !(typeof field.value === "boolean" && optionKeys.some((key) => String(field.key).startsWith(key))),
         )
@@ -121,7 +119,6 @@ const tallyWebhookRoutes: FastifyPluginAsync<TallyWebhookOptions> = async (fasti
                 if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) {
                     throw error;
                 }
-                // The bot may already hold this response as unfinished; it is complete now.
                 const completed = await db.tallySubmission.updateMany({
                     where: { tallyFormRouteId: route.id, submissionId: data.submissionId, isPartial: true },
                     data: { qaJson, isPartial: false, deliveryStatus: "pending", deliveryStartedAt: null },
@@ -132,7 +129,6 @@ const tallyWebhookRoutes: FastifyPluginAsync<TallyWebhookOptions> = async (fasti
             try {
                 await db.$executeRaw`SELECT pg_notify('tally_submission', '')`;
             } catch (error) {
-                // The response is stored, so the bot's queue poll still delivers it.
                 request.log.warn({ error }, "Could not notify the bot of a Tally response");
             }
 

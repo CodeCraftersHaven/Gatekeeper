@@ -4,7 +4,6 @@ import type { PrismaClient } from "@gatekeeper/database";
 import { createTallyClient, type TallyClient } from "./tallyClient.js";
 import { decryptTallyApiKey } from "./tallyCredentials.js";
 
-/** Account tools only ever use the member's own key, and only with Pro features on. */
 export async function openTallyAccount(
     prisma: PrismaClient,
     userId: string,
@@ -34,7 +33,6 @@ export function buildTallyConfirmation(userId: string, run: () => Promise<string
     );
 }
 
-/** Each confirmation can be used once, by the member who asked for it. */
 export function consumeTallyConfirmation(token: string, userId: string): (() => Promise<string>) | null {
     const pending = pendingActions.get(token);
     if (!pending || pending.userId !== userId) return null;

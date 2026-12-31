@@ -116,13 +116,10 @@ function canSendDraft(draft: PollDraft) {
     return Boolean(draft.title) && draft.answers.length >= 2 && Boolean(draft.channelId);
 }
 
-// Falls back to the default numbered emoji when the creator hasn't set a custom one for that answer.
 function resolveEmoji(draft: PollDraft, index: number) {
     return draft.emojis[index]?.trim() || numberEmojis[index];
 }
 
-// Renders the poll's actual content (title, answers, footer) onto a container - shared by the live preview and the container send format.
-// The container format drops the avatar thumbnail, since it has no embed-style footer icon.
 function applyPollContent(container: ContainerBuilder, draft: PollDraft, user: User) {
     const description = draft.answers.length
         ? draft.answers.map((answer, index) => `${resolveEmoji(draft, index)} ${answer}`).join('\n')

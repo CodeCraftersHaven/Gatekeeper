@@ -364,7 +364,6 @@ export default commandModule({
                 include: { credential: { select: { id: true, ownerId: true } } },
             });
 
-            // Only the key's owner may spend it on removing the webhook.
             let webhookLeft = Boolean(route?.webhookSecret);
             if (route?.webhookSecret && route.credential?.ownerId === ctx.user.id) {
                 try {

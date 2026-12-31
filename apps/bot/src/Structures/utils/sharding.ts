@@ -1,8 +1,5 @@
 import type { Client } from "discord.js";
 
-/**
- * Fetches total guild count across all shards (works both sharded and unsharded).
- */
 export async function getTotalGuildCount(client: Client): Promise<number> {
     if (!client.shard) return client.guilds.cache.size;
 
@@ -10,9 +7,6 @@ export async function getTotalGuildCount(client: Client): Promise<number> {
     return counts.reduce((sum, count) => sum + count, 0);
 }
 
-/**
- * Finds basic guild info across any shard by Guild ID.
- */
 export async function findGuildAcrossShards(client: Client, guildId: string) {
     if (!client.shard) {
         const g = client.guilds.cache.get(guildId);

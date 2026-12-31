@@ -9,14 +9,12 @@ type WebhookRoute = {
     webhookSecret: string | null;
 };
 
-/** Tally can only deliver to a publicly reachable address. */
 export function tallyWebhookUrl(routeId: string, apiBaseUrl: string = env.API_BASE_URL): string | null {
     const url = new URL(`${apiBaseUrl.replace(/\/+$/, "")}/tally/webhook/${encodeURIComponent(routeId)}`);
     const isLocal = /^(localhost|127\..*|0\.0\.0\.0|\[::1\]|host\.docker\.internal)$/.test(url.hostname);
     return isLocal ? null : url.toString();
 }
 
-/** Returns false when the API has no public address for Tally to call. */
 export async function connectTallyWebhook(
     prisma: PrismaClient,
     route: WebhookRoute,
@@ -33,7 +31,6 @@ export async function connectTallyWebhook(
         await deleteTallyWebhook(apiKey, webhook.id);
     }
 
-    // Saved before creating, so that an immediate delivery can already be verified.
     const signingSecret = randomBytes(32).toString("base64url");
     const claim = await prisma.tallyFormRoute.updateMany({
         where: { id: route.id, webhookSecret: route.webhookSecret },

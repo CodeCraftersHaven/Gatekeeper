@@ -347,10 +347,6 @@ function mapTallyAnswers(
 const PARTIAL_LOOKBACK_MS = 7 * 24 * 60 * 60_000;
 const PARTIAL_RECHECK_LIMIT = 10;
 
-/**
- * Stores a response once. An unfinished one is updated as the respondent continues and
- * replaced when completed; a completed one is never changed back. Returns true if anything changed.
- */
 export async function storeTallyResponse(
     prisma: PrismaClient,
     route: { id: string; defaultPageSize: number },
@@ -379,7 +375,7 @@ export async function storeTallyResponse(
         where: { tallyFormRouteId_submissionId: { tallyFormRouteId: route.id, submissionId } },
         select: { id: true, isPartial: true, qaJson: true },
     });
-    // Postgres reorders JSON keys, so compare the values rather than the serialized objects.
+
     const answers = (value: unknown) => JSON.stringify(getQaPairs(value));
     if (!existing?.isPartial || (isPartial && answers(existing.qaJson) === answers(qa))) return false;
 
@@ -410,7 +406,6 @@ async function syncPartialResponses(
         }
     }
 
-    // Ones no longer listed as unfinished may have been completed since.
     const listed = new Set([...completedIds, ...page.submissions.map((submission) => submission.id)]);
     const stored = await prisma.tallySubmission.findMany({
         where: { tallyFormRouteId: route.id, isPartial: true, createdAt: { gt: since } },
@@ -498,9 +493,7 @@ async function syncTallyRoute(prisma: PrismaClient, routeId: string, apiKey: str
             if (await storeTallyResponse(prisma, route, submission.id, qa, false)) fetched += 1;
         }
 
-        // A failure here (such as a lapsed plan) must not hold back completed responses.
         let partialError: string | null = null;
-        // One-time-key routes have no credential; their consent is on the route alone.
         if (route.proEnabled && route.partialsSince && (route.credential?.proEnabled ?? true)) {
             try {
                 fetched += await syncPartialResponses(
@@ -628,14 +621,12 @@ async function processTallyQueue(client: Client, prisma: PrismaClient, routeId?:
                     allowedMentions: payload.allowedMentions,
                 };
 
-                // An already posted response (an unfinished one that changed) is edited in place.
                 let messageId = submission.discordMessageId;
                 if (messageId) {
                     try {
                         await channel.messages.edit(messageId, content);
                     } catch (error) {
                         if (!isUnknownMessage(error)) throw error;
-                        // Don't repost a deleted unfinished response, but do post its completion.
                         if (!submission.isPartial) messageId = null;
                     }
                 }
@@ -645,7 +636,6 @@ async function processTallyQueue(client: Client, prisma: PrismaClient, routeId?:
                     where: { id: submission.id },
                     data: { discordMessageId: messageId, currentPage: payload.page },
                 });
-                // Stays pending if the answers changed while this was being sent.
                 await prisma.tallySubmission.updateMany({
                     where: { id: submission.id, deliveryStatus: "processing" },
                     data: {
@@ -703,7 +693,6 @@ export function startTallySubmissionWorker(client: Client, prisma: PrismaClient)
         }
     };
 
-    // The API sends this notification when a Tally webhook queues a response.
     const listenForSubmissions = async () => {
         const listener = new pg.Client({ connectionString: env.DATABASE_URL });
         let retrying = false;

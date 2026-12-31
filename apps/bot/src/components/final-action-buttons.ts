@@ -159,7 +159,6 @@ export default commandModule({
                     }
                 }
 
-                // Send a new message if this is the first send OR if the previous message was deleted
                 if (!wasEdited) {
                     const sentMsg = await channel.send({
                         flags: MessageFlags.IsComponentsV2,

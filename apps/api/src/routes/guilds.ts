@@ -38,7 +38,6 @@ const channelFieldLabels: Record<string, string> = {
 };
 
 export default async function guildRoutes(fastify: FastifyInstance) {
-  // All servers visible to the logged-in user, annotated with permissions and bot presence.
   fastify.get(
     "/",
     { preHandler: fastify.authenticate },
@@ -476,7 +475,6 @@ export default async function guildRoutes(fastify: FastifyInstance) {
           await Promise.all([serverStats.allCountChan, serverStats.userCountChan, serverStats.botCountChan].filter(Boolean).map((channelId) => updateBotChannelPermissions(channelId, statsOverwrites)));
         }
 
-        // Notify each newly-selected channel that it now backs that system.
         for (const [field, label] of Object.entries(channelFieldLabels)) {
           const newChannelId = data[field];
           if (typeof newChannelId !== "string" || !newChannelId || newChannelId === previousChannelValues[field]) continue;

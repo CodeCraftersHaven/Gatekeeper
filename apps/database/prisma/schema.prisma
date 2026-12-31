@@ -36,29 +36,29 @@ model SystemSetupPanel {
 }
 
 model TemporaryVoiceSettings {
-    guildId          String @id
+    guildId          String  @id
     triggerChannelId String
     categoryId       String?
-    defaultUserLimit Int    @default(0)
+    defaultUserLimit Int     @default(0)
     enabled          Boolean @default(true)
 
     rooms TemporaryVoiceRoom[]
 }
 
 model TemporaryVoiceRoom {
-    channelId       String   @id
-    guildId         String
-    ownerId          String
-    panelMessageId  String   @default("")
-    status           String   @default("")
-    controllerIds    String[] @default([])
-    allowedUserIds   String[] @default([])
-    blockedUserIds   String[] @default([])
-    allowAll         Boolean  @default(true)
-    panelLocked      Boolean  @default(false)
-    createdAt        DateTime @default(now())
+    channelId      String   @id
+    guildId        String
+    ownerId        String
+    panelMessageId String   @default("")
+    status         String   @default("")
+    controllerIds  String[] @default([])
+    allowedUserIds String[] @default([])
+    blockedUserIds String[] @default([])
+    allowAll       Boolean  @default(true)
+    panelLocked    Boolean  @default(false)
+    createdAt      DateTime @default(now())
 
-    settings TemporaryVoiceSettings @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
+    settings TemporaryVoiceSettings     @relation(fields: [guildId], references: [guildId], onDelete: Cascade)
     members  TemporaryVoiceRoomMember[]
 
     @@index([guildId])
@@ -67,7 +67,7 @@ model TemporaryVoiceRoom {
 model TemporaryVoiceRoomMember {
     channelId String
     userId    String
-    joinedAt  DateTime @default(now())
+    joinedAt  DateTime           @default(now())
     room      TemporaryVoiceRoom @relation(fields: [channelId], references: [channelId], onDelete: Cascade)
 
     @@id([channelId, userId])
@@ -394,7 +394,6 @@ model WelcomeSettings {
     containerSeparators  Boolean @default(true)
 }
 
-/** Per-server customization of the bot's own guild member profile (nickname, avatar, banner, bio). Premium feature. */
 model BotProfileSettings {
     gID       String   @id @unique
     nickname  String   @default("")
@@ -577,90 +576,89 @@ model Cooldowns {
 }
 
 model TallyFormRoute {
-  id               String   @id @default(cuid())
-  tallyFormId      String
-  tallyFormName    String?
-  guildId          String
-  credentialUserId String?
-  credentialId     String?
-  channelId        String?
-  setupChannelId   String?
-  setupMessageId   String?
-  defaultPageSize  Int      @default(3)
-  webhookSecret    String?  // optional per-form secret override
-  proEnabled       Boolean  @default(false)
-  partialsSince    DateTime?
-  lastSyncAt       DateTime?
-  syncStartedAt    DateTime?
-  syncInitialized  Boolean  @default(false)
-  syncError        String?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+    id               String    @id @default(cuid())
+    tallyFormId      String
+    tallyFormName    String?
+    guildId          String
+    credentialUserId String?
+    credentialId     String?
+    channelId        String?
+    setupChannelId   String?
+    setupMessageId   String?
+    defaultPageSize  Int       @default(3)
+    webhookSecret    String?
+    proEnabled       Boolean   @default(false)
+    partialsSince    DateTime?
+    lastSyncAt       DateTime?
+    syncStartedAt    DateTime?
+    syncInitialized  Boolean   @default(false)
+    syncError        String?
+    createdAt        DateTime  @default(now())
+    updatedAt        DateTime  @updatedAt
 
-  submissions     TallySubmission[]
-  credential      TallyCredential? @relation(fields: [credentialId], references: [id], onDelete: SetNull)
-  refreshRequests TallyRefreshRequest[]
+    submissions     TallySubmission[]
+    credential      TallyCredential?      @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+    refreshRequests TallyRefreshRequest[]
 
-  @@unique([tallyFormId, guildId])
-  @@index([credentialUserId])
+    @@unique([tallyFormId, guildId])
+    @@index([credentialUserId])
 }
 
 model TallyCredential {
-  id           String   @id @default(cuid())
-  ownerId      String
-  nickname     String
-  encryptedKey String
-  access       String   @default("owner")
-  allowedUsers String[] @default([])
-  proEnabled   Boolean  @default(false)
-  routes       TallyFormRoute[]
-  requests     TallyRefreshRequest[]
+    id           String                @id @default(cuid())
+    ownerId      String
+    nickname     String
+    encryptedKey String
+    access       String                @default("owner")
+    allowedUsers String[]              @default([])
+    proEnabled   Boolean               @default(false)
+    routes       TallyFormRoute[]
+    requests     TallyRefreshRequest[]
 
-  @@unique([ownerId, nickname])
+    @@unique([ownerId, nickname])
 }
 
 model TallyRefreshRequest {
-  id           String   @id @default(cuid())
-  routeId      String
-  credentialId String
-  requesterId  String
-  ownerId      String
-  channelId    String
-  messageId    String?
-  expiresAt    DateTime
-  status       String   @default("pending")
-  route        TallyFormRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
-  credential   TallyCredential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+    id           String          @id @default(cuid())
+    routeId      String
+    credentialId String
+    requesterId  String
+    ownerId      String
+    channelId    String
+    messageId    String?
+    expiresAt    DateTime
+    status       String          @default("pending")
+    route        TallyFormRoute  @relation(fields: [routeId], references: [id], onDelete: Cascade)
+    credential   TallyCredential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
 
-  @@index([routeId, status])
+    @@index([routeId, status])
 }
 
 model TallyGuildSettings {
-  guildId          String  @id
-  defaultChannelId String?
+    guildId          String  @id
+    defaultChannelId String?
 }
 
 model TallyApiUpdate {
-  key       String   @id
-  createdAt DateTime @default(now())
+    key       String   @id
+    createdAt DateTime @default(now())
 }
 
 model TallySubmission {
-  id                 String         @id @default(cuid())
-  tallyFormRouteId   String
-  submissionId       String
-  qaJson             Json
-  isPartial          Boolean        @default(false)
-  discordMessageId   String?
-  currentPage        Int            @default(0)
-  pageSize           Int            @default(3)
-  deliveryStatus     String         @default("pending")
-  deliveryStartedAt  DateTime?
-  deliveryAttempts   Int            @default(0)
-  deliveryError      String?
-  createdAt          DateTime       @default(now())
+    id                String    @id @default(cuid())
+    tallyFormRouteId  String
+    submissionId      String
+    qaJson            Json
+    isPartial         Boolean   @default(false)
+    discordMessageId  String?
+    currentPage       Int       @default(0)
+    pageSize          Int       @default(3)
+    deliveryStatus    String    @default("pending")
+    deliveryStartedAt DateTime?
+    deliveryAttempts  Int       @default(0)
+    deliveryError     String?
+    createdAt         DateTime  @default(now())
+    tallyFormRoute TallyFormRoute @relation(fields: [tallyFormRouteId], references: [id], onDelete: Cascade)
 
-  tallyFormRoute     TallyFormRoute @relation(fields: [tallyFormRouteId], references: [id], onDelete: Cascade)
-
-  @@unique([tallyFormRouteId, submissionId])
+    @@unique([tallyFormRouteId, submissionId])
 }

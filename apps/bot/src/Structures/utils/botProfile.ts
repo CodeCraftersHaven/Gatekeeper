@@ -7,7 +7,6 @@ export const BOT_PROFILE_BIO_MAX_LENGTH = 190;
 export type BotProfileField = "nickname" | "avatar" | "banner" | "bio";
 export const BOT_PROFILE_FIELDS = ["nickname", "avatar", "banner", "bio"] as const satisfies readonly BotProfileField[];
 
-/** `null` clears the field back to its Discord default; `undefined` leaves it untouched. */
 export type BotProfileChanges = {
     nickname?: string | null;
     avatarUrl?: string | null;
@@ -24,7 +23,6 @@ export function isValidBotProfileImageUrl(value: string) {
     }
 }
 
-/** Returns an error message describing the first invalid field, or `null` when every provided field is valid. */
 export function validateBotProfileChanges(changes: BotProfileChanges): string | null {
     if (changes.nickname != null && (changes.nickname.length < 1 || changes.nickname.length > BOT_PROFILE_NICKNAME_MAX_LENGTH)) {
         return `The nickname must be between 1 and ${BOT_PROFILE_NICKNAME_MAX_LENGTH} characters.`;
@@ -41,11 +39,6 @@ export function validateBotProfileChanges(changes: BotProfileChanges): string | 
     return null;
 }
 
-/**
- * Applies a per-server nickname/avatar/banner/bio to the bot's own guild member profile and records the
- * result so it can be shown back on `/bot-profile view` without needing to re-fetch Discord (`bio` in
- * particular is write-only and is never included in cached member data).
- */
 export async function applyBotProfile(
     guild: Guild,
     prisma: PrismaClient,

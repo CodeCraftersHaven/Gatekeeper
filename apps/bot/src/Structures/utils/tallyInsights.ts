@@ -24,7 +24,6 @@ export function describeTallyError(error: unknown): string {
     return error instanceof Error ? error.message : "Unknown Tally error";
 }
 
-/** Insights need a Pro-enabled form, a saved key the member may use, and access to the form's channel. */
 export async function getTallyInsightsAccess(
     prisma: PrismaClient,
     guild: Guild,

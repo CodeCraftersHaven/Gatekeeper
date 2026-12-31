@@ -22,7 +22,6 @@ interface UpdateContainerRequest {
 }
 
 export default async function containerRoutes(fastify: FastifyInstance) {
-    // Get all containers for a guild
     fastify.get<{ Params: { guildId: string } }>(
         "/:guildId/containers",
         async (request, reply) => {
@@ -42,7 +41,6 @@ export default async function containerRoutes(fastify: FastifyInstance) {
         },
     );
 
-    // Get a specific container
     fastify.get<{ Params: { guildId: string; containerId: string } }>(
         "/:guildId/containers/:containerId",
         async (request, reply) => {
@@ -71,7 +69,6 @@ export default async function containerRoutes(fastify: FastifyInstance) {
         },
     );
 
-    // Create a new container
     fastify.post<{ Params: { guildId: string }; Body: CreateContainerRequest }>(
         "/:guildId/containers",
         async (request, reply) => {
@@ -114,7 +111,6 @@ export default async function containerRoutes(fastify: FastifyInstance) {
         },
     );
 
-    // Update a container
     fastify.patch<{
         Params: { guildId: string; containerId: string };
         Body: UpdateContainerRequest;
@@ -164,7 +160,6 @@ export default async function containerRoutes(fastify: FastifyInstance) {
         }
     });
 
-    // Delete a container
     fastify.delete<{ Params: { guildId: string; containerId: string } }>(
         "/:guildId/containers/:containerId",
         async (request, reply) => {

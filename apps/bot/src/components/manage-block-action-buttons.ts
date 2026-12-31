@@ -40,7 +40,6 @@ export default commandModule({
 
         const block = blocks[index]!;
 
-        // Handle Edit Modal for Text, Section, and Gallery (must happen BEFORE deferUpdate!)
         if (action === "edit" && block.type !== "separator") {
             const modal = new ModalBuilder().setCustomId(`em/${draft.id}/${block.type}/${block.id}`);
 
@@ -138,7 +137,6 @@ export default commandModule({
         } else if (action === "down" && index < blocks.length - 1) {
             [blocks[index + 1], blocks[index]] = [blocks[index]!, blocks[index + 1]!];
         } else if (action === "edit" && block.type === "separator") {
-            // Cycle: Divider Small -> Divider Large -> Spacer Small -> Spacer Large
             if (block.divider && block.spacing === "small") {
                 block.spacing = "large";
             } else if (block.divider && block.spacing === "large") {

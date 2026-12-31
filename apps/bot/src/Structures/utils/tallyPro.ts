@@ -18,7 +18,6 @@ function proButtons(kind: "key" | "form", id: string) {
     );
 }
 
-/** Asked after a key is saved. Returns nothing for free plans. */
 export async function tallyKeyProPrompt(apiKey: string, credentialId: string) {
     let plan;
     try {
@@ -34,7 +33,6 @@ export async function tallyKeyProPrompt(apiKey: string, credentialId: string) {
     };
 }
 
-/** Asked after a form is registered. Free plans, and keys that declined Pro, are not asked. */
 export async function tallyFormProPrompt(
     prisma: PrismaClient,
     apiKey: string,
