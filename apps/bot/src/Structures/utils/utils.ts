@@ -184,10 +184,10 @@ export async function channelUpdater(guild: Guild): Promise<any> {
   const client = Service('@sern/client');
   const prisma = Service('prisma');
   const db = await prisma.serverStats.findFirst({ where: { gID: guild.id } });
-  if (!db) return logger.error('No database entry! Please re-add me to the specified guild to create the entry.');
+  if (!db) return logger.error(`[Channel Updater]: Guild ${guild.name} has no database entry! Please re-add me to the specified guild to create the entry.`);
 
-  if (!client) return logger.error('No client provided!');
-  if (!client.guilds.cache.has(guild.id)) return logger.error('Guild not found in my cache!');
+  if (!client) return logger.error('[Channel Updater]: No client provided!');
+  if (!client.guilds.cache.has(guild.id)) return logger.error(`[Channel Updater]: Guild ${guild.name} not found in my cache!`);
 
   const channelIds = [db.allCountChan, db.botCountChan, db.userCountChan, ...(db.unverifiedCountChan ? [db.unverifiedCountChan] : [])];
   for (const chanId of channelIds) {
@@ -195,11 +195,11 @@ export async function channelUpdater(guild: Guild): Promise<any> {
       const result = await guild.channels.fetch(chanId);
       if (!result) {
         return logger.error(
-          `${chanId} does not exist in guild [${guild.name} - ${guild.id}]. Please check channel id's in database and try again!`
+          `[Channel Updater]: ${chanId} does not exist in guild [${guild.name} - ${guild.id}]. Please check channel id's in database and try again!`
         );
       }
     } else
-      return logger.error(`${chanId} does not exist in database. Please check channel id's in database and try again!`);
+      return logger.error(`[Channel Updater]: ${chanId} does not exist in database for guild [${guild.name} - ${guild.id}]. Please check channel id's in database and try again!`);
   }
 
   const guildSettings = await prisma.guild.findUnique({ where: { gID: guild.id }, select: { nonVerifiedRoleId: true } });
@@ -239,7 +239,7 @@ export async function channelUpdater(guild: Guild): Promise<any> {
       await entry.channel.setName(channelName);
     }
   } catch (err) {
-    return logger.error(err);
+    return logger.error(`[Channel Updater]: Error updating channels for guild [${guild.name} - ${guild.id}]: ${err}`);
   }
 }
 
