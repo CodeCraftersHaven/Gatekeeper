@@ -17,12 +17,7 @@ export default eventModule({
     client.updatePresence = async () => {
       if (!client.clusterReady) return;
       try {
-        const totalServers = client.shard
-          ? ((await client.shard.fetchClientValues("guilds.cache.size")) as number[]).reduce(
-            (acc, count) => acc + count,
-            0
-          )
-          : client.guilds.cache.size;
+        const shardServers = client.guilds.cache.size;
 
         client.user?.setPresence({
           status: PresenceUpdateStatus.Online,
@@ -30,7 +25,7 @@ export default eventModule({
             {
               name: "Custom Status",
               type: ActivityType.Custom,
-              state: `🛡️ Guarding ${totalServers.toLocaleString()} ${totalServers === 1 ? "server" : "servers"} on Shard ${shardId + 1}/${totalShards}`,
+              state: `🛡️ Guarding ${shardServers.toLocaleString()} ${shardServers === 1 ? "server" : "servers"} on Shard ${shardId + 1}/${totalShards}`,
             },
           ],
         });

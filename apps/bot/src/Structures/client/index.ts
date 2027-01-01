@@ -10,7 +10,9 @@ await makeDependencies(({ add, swap }) => {
   add('@sern/client', client);
   swap('@sern/logger', logger);
   add('prisma', prisma);
-  add('publisher', deps => new Publisher(deps['@sern/modules'], deps['@sern/emitter'], deps['@sern/logger']));
+  if (client.shardId === 0) {
+    add('publisher', deps => new Publisher(deps['@sern/modules'], deps['@sern/emitter'], deps['@sern/logger']));
+  }
   add('sticky', deps => new Sticky(deps));
   add('task-logger', new TaskLogger());
   add('cooldowns', deps => new Cooldowns(deps.prisma));
