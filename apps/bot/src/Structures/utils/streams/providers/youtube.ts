@@ -18,6 +18,7 @@ export const youtubeProvider: StreamProvider = {
         handle,
         displayName: stream.displayName,
         title: stream.title,
+        ...(stream.category ? { category: stream.category } : {}),
         url: stream.url,
         thumbnailUrl: stream.thumbnailUrl,
       });

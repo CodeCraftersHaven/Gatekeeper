@@ -3,6 +3,7 @@ export interface YouTubeLiveStream {
   handle: string;
   displayName: string;
   title: string;
+  category?: string;
   url: string;
   thumbnailUrl?: string;
 }
@@ -60,12 +61,15 @@ export async function fetchYouTubeLiveStreams(
 
       const rawTitle = extractMetaContent(html, "og:title") ?? "Live on YouTube";
       const title = rawTitle.replace(/\s*-\s*YouTube$/i, "").trim() || "Live on YouTube";
+      const categoryMatch = html.match(/"category":\s*("(?:\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})|[^"\\\x00-\x1f])*")/);
+      const category: string | undefined = categoryMatch ? JSON.parse(categoryMatch[1]) : undefined;
 
       liveMap.set(handle, {
         streamId: videoId,
         handle,
         displayName: handle,
         title,
+        ...(category ? { category } : {}),
         url: `https://www.youtube.com/watch?v=${videoId}`,
         thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
       });

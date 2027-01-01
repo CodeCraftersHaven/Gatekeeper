@@ -139,7 +139,8 @@ export default commandModule({
         const sub = ctx.options.getSubcommand();
 
         if (sub === "status") {
-            return ctx.reply(await buildLiveStatusPayload(prisma, ctx.guildId));
+            await ctx.interaction.deferReply();
+            return ctx.interaction.editReply(await buildLiveStatusPayload(prisma, ctx.guildId));
         }
 
         const targetUser = ctx.options.getUser("user") ?? ctx.user;

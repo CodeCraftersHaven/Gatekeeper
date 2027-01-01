@@ -3,6 +3,7 @@ import {
     ButtonBuilder,
     ButtonStyle,
     ContainerBuilder,
+    escapeMarkdown,
     MessageFlags,
     SeparatorSpacingSize,
     TextDisplayBuilder,
@@ -22,13 +23,33 @@ export async function buildLiveStatusPayload(
     const live = accounts.filter((a) => a.isLive);
     const offline = accounts.filter((a) => !a.isLive);
 
+    const categories = new Map<string, string>();
+    const platforms = new Set(live.map((account) => account.platform));
+    await Promise.all([...platforms].map(async (platform) => {
+        const provider = getProvider(platform);
+        if (!provider) return;
+
+        const handles = [...new Set(live.filter((account) => account.platform === platform).map((account) => account.handle))];
+        try {
+            const streams = await provider.checkLive(handles);
+            for (const account of live) {
+                if (account.platform !== platform) continue;
+                const category = streams.get(account.handle.toLowerCase())?.category;
+                if (category) categories.set(account.id, category);
+            }
+        } catch (error) {
+            console.error(`[LiveStatus] Failed to fetch ${provider.label} categories:`, error);
+        }
+    }));
+
     const lines: string[] = [];
 
     if (live.length > 0) {
         lines.push(`### 🔴 Currently Live (${live.length})`);
         for (const acc of live) {
             const label = getProvider(acc.platform)?.label ?? acc.platform;
-            lines.push(`• <@${acc.userId}> — **${label}**: \`${acc.handle}\``);
+            const category = categories.get(acc.id);
+            lines.push(`• <@${acc.userId}> — **${label}**: \`${acc.handle}\`${category ? ` — ${escapeMarkdown(category.replace(/[\r\n]+/g, " "))}` : ""}`);
         }
     } else {
         lines.push("### ⚫ No one is live right now");
