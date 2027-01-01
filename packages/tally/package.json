@@ -1,0 +1,27 @@
+{
+  "name": "@gatekeeper/tally-api",
+  "version": "1.0.0",
+  "description": "Tally API client and Gatekeeper's Tally data services",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "license": "ISC",
+  "files": [
+    "dist/**/*"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "@gatekeeper/config": "1.0.0",
+    "@gatekeeper/database": "1.0.0",
+    "pg": "^8.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.2",
+    "@types/pg": "^8.15.0"
+  }
+}

@@ -21,6 +21,7 @@
     "@fastify/websocket": "^11.2.0",
     "@gatekeeper/config": "1.0.0",
     "@gatekeeper/database": "1.0.0",
+    "@gatekeeper/tally-api": "1.0.0",
     "@gatekeeper/types": "1.0.0",
     "@prisma/client": "^7.8.0",
     "axios": "1.21.1",

@@ -1,18 +1,13 @@
 import { commandModule, CommandType } from "@sern/handler";
+import { ApplicationCommandOptionType, AutocompleteInteraction, MessageFlags, PermissionFlagsBits } from "discord.js";
 import {
-    ApplicationCommandOptionType,
-    ContainerBuilder,
-    MessageFlags,
-    TextDisplayBuilder,
-} from "discord.js";
-import {
-    TALLY_PERIODS,
-    createTallyClient,
     describeTallyError,
-    formatTallyAnalytics,
-    formatTallyDropOff,
     getTallyInsightsAccess,
-} from "#utils";
+    getTallyReport,
+    searchTallyForms,
+    TALLY_PERIODS,
+} from "@gatekeeper/tally-api";
+import { buildTallyReport } from "#utils";
 import { IntegrationContextType, publishConfig } from "#plugins";
 
 const formOption = {
@@ -23,26 +18,9 @@ const formOption = {
     autocomplete: true,
     command: {
         onEvent: [],
-        async execute(ctx, { deps: { prisma } }) {
+        async execute(ctx: AutocompleteInteraction) {
             if (!ctx.guildId) return ctx.respond([]);
-            const search = ctx.options.getFocused();
-            const routes = await prisma.tallyFormRoute.findMany({
-                where: {
-                    guildId: ctx.guildId,
-                    proEnabled: true,
-                    credentialId: { not: null },
-                    OR: [
-                        { tallyFormId: { contains: search, mode: "insensitive" } },
-                        { tallyFormName: { contains: search, mode: "insensitive" } },
-                    ],
-                },
-                orderBy: { tallyFormId: "asc" },
-                take: 25,
-            });
-            return ctx.respond(routes.map((route) => ({
-                name: `${route.tallyFormName || "Tally form"} (${route.tallyFormId})`.slice(0, 100),
-                value: route.tallyFormId,
-            })));
+            return ctx.respond(await searchTallyForms(ctx.guildId, ctx.options.getFocused(), { proOnly: true }));
         },
     },
 } as const;
@@ -79,8 +57,9 @@ export default commandModule({
             options: [formOption, periodOption],
         },
     ],
-    async execute(ctx, { deps: { prisma } }) {
-        if (!ctx.guild) {
+    async execute(ctx) {
+        const guild = ctx.guild;
+        if (!guild) {
             return ctx.reply({ content: "This command can only be used inside a server.", flags: MessageFlags.Ephemeral });
         }
         await ctx.interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -88,30 +67,18 @@ export default commandModule({
         const formId = ctx.options.getString("form_id", true);
         const period = TALLY_PERIODS.find((value) => value === ctx.options.getString("period")) ?? "30d";
         try {
-            const access = await getTallyInsightsAccess(prisma, ctx.guild, formId, ctx.user.id);
+            const access = await getTallyInsightsAccess(
+                { guildId: guild.id, formId, userId: ctx.user.id },
+                async (channelId) => {
+                    const channel = await guild.channels.fetch(channelId).catch(() => null);
+                    const member = await guild.members.fetch(ctx.user.id);
+                    return Boolean(channel?.permissionsFor(member).has(PermissionFlagsBits.ViewChannel));
+                },
+            );
             if ("error" in access) return ctx.interaction.editReply(access.error);
 
-            const client = createTallyClient(access.apiKey);
-            let report: string;
-            if (ctx.options.getSubcommand() === "dropoff") {
-                report = formatTallyDropOff(access.formName, period, await client.getDropOff(formId, period));
-            } else {
-                const [metrics, visits, counts, dimensions] = await Promise.all([
-                    client.getMetrics(formId, period),
-                    client.getVisits(formId, period),
-                    client.getSubmissionCounts(formId, period),
-                    client.getDimensions(formId, period),
-                ]);
-                report = formatTallyAnalytics(access.formName, period, { metrics, visits, counts, dimensions });
-            }
-
-            return ctx.interaction.editReply({
-                flags: MessageFlags.IsComponentsV2,
-                components: [new ContainerBuilder().setAccentColor(0x5865f2).addTextDisplayComponents(
-                    new TextDisplayBuilder().setContent(report.length > 3900 ? `${report.slice(0, 3899)}…` : report),
-                )],
-                allowedMentions: { parse: [] },
-            });
+            const kind = ctx.options.getSubcommand() === "dropoff" ? "dropoff" : "analytics";
+            return ctx.interaction.editReply(buildTallyReport(await getTallyReport(kind, access, formId, period)));
         } catch (error) {
             return ctx.interaction.editReply(describeTallyError(error));
         }

@@ -1,6 +1,6 @@
 import { commandModule, CommandType } from "@sern/handler";
 import { MessageFlags } from "discord.js";
-import { consumeTallyConfirmation, describeTallyError } from "#utils";
+import { consumeTallyConfirmation, describeTallyError } from "@gatekeeper/tally-api";
 
 export default commandModule({
     type: CommandType.Button,

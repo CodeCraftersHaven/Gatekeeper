@@ -1,15 +1,17 @@
 import { commandModule, CommandType } from "@sern/handler";
 import { MessageFlags } from "discord.js";
 import {
+    getTallyPanelRoute,
     isTallyUnauthorizedError,
     refreshTallyForm,
     TALLY_API_KEY_INSTRUCTIONS,
-} from "#utils";
+} from "@gatekeeper/tally-api";
+import { tallyDelivery } from "#utils";
 
 export default commandModule({
     type: CommandType.Modal,
     name: "tally-refresh-key",
-    async execute(ctx, { params, deps: { "@sern/client": client, prisma } }) {
+    async execute(ctx, { params, deps: { "@sern/client": client } }) {
         const routeId = params?.split("/")[0];
         if (!routeId || !ctx.guildId) {
             return ctx.reply({
@@ -18,15 +20,12 @@ export default commandModule({
             });
         }
 
-        const route = await prisma.tallyFormRoute.findUnique({ where: { id: routeId } });
-        if (
-            !route ||
-            route.guildId !== ctx.guildId ||
-            route.setupChannelId !== ctx.channelId ||
-            route.credentialId !== null ||
-            route.credentialUserId !== null ||
-            (ctx.isFromMessage() && route.setupMessageId !== ctx.message.id)
-        ) {
+        const route = await getTallyPanelRoute(routeId, {
+            guildId: ctx.guildId,
+            channelId: ctx.channelId,
+            ...(ctx.isFromMessage() ? { messageId: ctx.message.id } : {}),
+        });
+        if (!route || route.credentialId !== null || route.credentialUserId !== null) {
             return ctx.reply({
                 content: "This Tally control panel is no longer active. No key was saved or displayed.",
                 flags: MessageFlags.Ephemeral,
@@ -36,7 +35,7 @@ export default commandModule({
         const apiKey = ctx.fields.getTextInputValue("api-key").trim();
         await ctx.deferReply({ flags: MessageFlags.Ephemeral });
         try {
-            const result = await refreshTallyForm(client, prisma, route.id, apiKey);
+            const result = await refreshTallyForm(tallyDelivery(client), route.id, apiKey);
             if (!result) {
                 return ctx.editReply(
                     "A submission check is already running or the bot is still starting. Try again shortly. Your API key was not saved or displayed.",

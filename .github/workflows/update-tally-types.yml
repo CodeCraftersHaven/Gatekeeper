@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BRANCH: automation/tally-api-types
-      TYPES: apps/bot/src/Structures/utils/tallyOpenApi.ts
+      TYPES: packages/tally/src/openapi.ts
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -53,6 +53,8 @@ jobs:
           npm run canvas:build
           npm run database:generate
           npm run database:build
+          npm run tally:build
+          npm run api:build
           npm exec --workspace=@gatekeeper/bot -- tsc --noEmit
 
       - name: Open or update the pull request

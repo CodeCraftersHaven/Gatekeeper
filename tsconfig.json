@@ -3,7 +3,8 @@
   "compilerOptions": {
     "paths": {
       "@gatekeeper/config": ["./packages/config/dist/index.js"],
-      "@gatekeeper/canvas": ["./packages/canvas/dist/index.js"]
+      "@gatekeeper/canvas": ["./packages/canvas/dist/index.js"],
+      "@gatekeeper/tally-api": ["./packages/tally/dist/index.js"]
     }
   },
   "exclude": ["node_modules", "./dist"],

@@ -1,13 +1,16 @@
 import { commandModule, CommandType } from "@sern/handler";
-import { ApplicationCommandOptionType, MessageFlags } from "discord.js";
+import { ApplicationCommandOptionType, AutocompleteInteraction, MessageFlags } from "discord.js";
 import {
-    buildTallyApiKeyModal,
-    fetchTallyPlan,
-    getSavedTallyApiKey,
+    countTallyKeys,
+    findOwnTallyKey,
     migrateLegacyTallyKey,
     removeSavedTallyApiKey,
+    setTallyKeyAccess,
+    setTallyKeyMember,
+    setTallyKeyPro,
     tallyCredentialChoices,
-} from "#utils";
+} from "@gatekeeper/tally-api";
+import { buildTallyApiKeyModal } from "#utils";
 
 const credentialOption = {
     name: "key",
@@ -17,8 +20,8 @@ const credentialOption = {
     autocomplete: true,
     command: {
         onEvent: [],
-        async execute(ctx, { deps: { prisma } }) {
-            return ctx.respond(await tallyCredentialChoices(prisma, ctx.user.id, ctx.options.getFocused()));
+        async execute(ctx: AutocompleteInteraction) {
+            return ctx.respond(await tallyCredentialChoices(ctx.user.id, ctx.options.getFocused()));
         },
     },
 } as const;
@@ -111,7 +114,7 @@ export default commandModule({
             type: ApplicationCommandOptionType.Subcommand,
         },
     ],
-    async execute(ctx, { deps: { prisma } }) {
+    async execute(ctx) {
         const subcommand = ctx.options.getSubcommand();
         if (subcommand === "save") {
             const access = ctx.options.getString("access", true);
@@ -130,25 +133,20 @@ export default commandModule({
             ));
         }
 
-        await migrateLegacyTallyKey(prisma, ctx.user.id);
+        await migrateLegacyTallyKey(ctx.user.id);
         if (subcommand === "pro") {
             const id = ctx.options.getString("key", true);
             const enabled = ctx.options.getBoolean("enabled", true);
             await ctx.interaction.deferReply({ flags: MessageFlags.Ephemeral });
-            const credential = await prisma.tallyCredential.findFirst({ where: { id, ownerId: ctx.user.id } });
-            if (!credential) return ctx.interaction.editReply("That saved key was not found in your profile.");
-            if (enabled) {
-                try {
-                    const apiKey = await getSavedTallyApiKey(prisma, credential.id);
-                    if (!apiKey || await fetchTallyPlan(apiKey) === "FREE") {
-                        return ctx.interaction.editReply("That key's Tally account is on the free plan.");
-                    }
-                } catch (error) {
-                    const reason = error instanceof Error ? error.message : "Unknown Tally error";
-                    return ctx.interaction.editReply(`I couldn't check that key's plan: ${reason}`);
-                }
+            let result;
+            try {
+                result = await setTallyKeyPro(ctx.user.id, id, enabled);
+            } catch (error) {
+                const reason = error instanceof Error ? error.message : "Unknown Tally error";
+                return ctx.interaction.editReply(`I couldn't check that key's plan: ${reason}`);
             }
-            await prisma.tallyCredential.update({ where: { id }, data: { proEnabled: enabled } });
+            if (result === "missing") return ctx.interaction.editReply("That saved key was not found in your profile.");
+            if (result === "free") return ctx.interaction.editReply("That key's Tally account is on the free plan.");
             return ctx.interaction.editReply(
                 enabled
                     ? "Pro features are on for this key. Turn them on per form with `/tally pro`."
@@ -156,7 +154,7 @@ export default commandModule({
             );
         }
         if (subcommand === "remove") {
-            const removed = await removeSavedTallyApiKey(prisma, ctx.user.id, ctx.options.getString("key", true));
+            const removed = await removeSavedTallyApiKey(ctx.user.id, ctx.options.getString("key", true));
             return ctx.reply({
                 content: removed
                     ? "The key was removed. Its linked forms now require a one-time key for refresh."
@@ -168,7 +166,7 @@ export default commandModule({
             const id = ctx.options.getString("key", true);
             const action = ctx.options.getString("action", true);
             const member = ctx.options.getUser("member");
-            const credential = await prisma.tallyCredential.findFirst({ where: { id, ownerId: ctx.user.id } });
+            const credential = await findOwnTallyKey(ctx.user.id, id);
             if (!credential) return ctx.reply({ content: "That saved key was not found in your profile.", flags: MessageFlags.Ephemeral });
             if (action === "status") {
                 const members = credential.allowedUsers.length
@@ -185,19 +183,16 @@ export default commandModule({
             }
             if (action === "add" || action === "remove") {
                 if (!member) return ctx.reply({ content: "Select a member to add or remove.", flags: MessageFlags.Ephemeral });
-                const allowedUsers = action === "add"
-                    ? [...new Set([...credential.allowedUsers, member.id])]
-                    : credential.allowedUsers.filter((id) => id !== member.id);
-                await prisma.tallyCredential.update({ where: { id }, data: { allowedUsers } });
+                await setTallyKeyMember(ctx.user.id, id, member.id, action === "add");
             } else if (action === "owner" || action === "members" || action === "everyone") {
-                await prisma.tallyCredential.update({ where: { id }, data: { access: action } });
+                await setTallyKeyAccess(ctx.user.id, id, action);
             } else {
                 return ctx.reply({ content: "Choose a valid action.", flags: MessageFlags.Ephemeral });
             }
             return ctx.reply({ content: "Your Tally key access settings were updated.", flags: MessageFlags.Ephemeral });
         }
         if (subcommand === "status") {
-            const count = await prisma.tallyCredential.count({ where: { ownerId: ctx.user.id } });
+            const count = await countTallyKeys(ctx.user.id);
             return ctx.reply({ content: `You have ${count} saved Tally key(s). Select a key in \`/tally-key manage\` to change access.`, flags: MessageFlags.Ephemeral });
         }
         return ctx.reply({

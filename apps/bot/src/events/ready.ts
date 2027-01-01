@@ -1,6 +1,6 @@
 import { eventModule, EventType, Services } from "@sern/handler";
 import { ActivityType, Events, PresenceUpdateStatus } from "discord.js";
-import { channelUpdater, startStreamWatcher, startTallySubmissionWorker, startTallyUpdateWatcher, startYoutubeUploadWatcher, syncInviteTracking } from "#utils";
+import { channelUpdater, startStreamWatcher, startTallyServices, startYoutubeUploadWatcher, syncInviteTracking } from "#utils";
 import type { Gatekeeper } from "#Gatekeeper";
 import { getServerMemberCounts } from "../Structures/utils/server-stats.js";
 
@@ -45,7 +45,7 @@ export default eventModule({
     }
 
     setInterval(() => void client.updatePresence?.(), 60 * 1000);
-    startTallySubmissionWorker(client, prisma);
+    startTallyServices(client);
     // Runs on every shard; each one only refreshes its own guilds.
     setInterval(() => void sticky.refreshDueLiveStatuses()
       .catch(error => logger.error(`[Shard #${shardId}] Failed to refresh live statuses: ${error}`)), 15 * 1000);
@@ -138,7 +138,6 @@ export default eventModule({
     if (shardId === 0) {
       startStreamWatcher(client, prisma);
       startYoutubeUploadWatcher(client, prisma);
-      startTallyUpdateWatcher(client, prisma);
       logger.info(`[Shard #${shardId}] Primary shard initialized background workers.`);
     }
   },

@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Regenerates the Tally API types from the published OpenAPI spec.
 set -eu
-output="$(cd "$(dirname "$0")/.." && pwd)/apps/bot/src/Structures/utils/tallyOpenApi.ts"
+output="$(cd "$(dirname "$0")/.." && pwd)/packages/tally/src/openapi.ts"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 

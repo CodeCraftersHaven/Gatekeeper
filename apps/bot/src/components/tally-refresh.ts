@@ -1,31 +1,29 @@
 import { commandModule, CommandType } from "@sern/handler";
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from "discord.js";
+import { MessageFlags } from "discord.js";
 import {
-    buildTallyApiKeyModal,
     canUseTallyCredential,
     getSavedTallyApiKey,
+    getTallyPanelRoute,
     isTallyUnauthorizedError,
-    migrateLegacyTallyKey,
     refreshTallyForm,
+    requestTallyApproval,
     TALLY_API_KEY_INSTRUCTIONS,
-} from "#utils";
+} from "@gatekeeper/tally-api";
+import { buildTallyApiKeyModal, buildTallyApprovalButtons, tallyDelivery } from "#utils";
 
 export default commandModule({
     type: CommandType.Button,
     name: "tally-refresh",
-    async execute(ctx, { params, deps: { "@sern/client": client, prisma } }) {
+    async execute(ctx, { params, deps: { "@sern/client": client } }) {
         const routeId = params?.split("/")[0];
         if (!routeId) return ctx.reply({ content: "This Tally refresh control is invalid.", flags: MessageFlags.Ephemeral });
-        let route = await prisma.tallyFormRoute.findUnique({ where: { id: routeId }, include: { credential: true } });
-        if (!route || route.guildId !== ctx.guildId || route.setupChannelId !== ctx.channelId || route.setupMessageId !== ctx.message.id) {
+        const route = await getTallyPanelRoute(routeId, {
+            guildId: ctx.guildId,
+            channelId: ctx.channelId,
+            messageId: ctx.message.id,
+        });
+        if (!route) {
             return ctx.reply({ content: "This Tally control panel is no longer active.", flags: MessageFlags.Ephemeral });
-        }
-        if (!route.credentialId && route.credentialUserId) {
-            await migrateLegacyTallyKey(prisma, route.credentialUserId);
-            route = await prisma.tallyFormRoute.findUnique({ where: { id: routeId }, include: { credential: true } });
-            if (!route || route.guildId !== ctx.guildId || route.setupChannelId !== ctx.channelId || route.setupMessageId !== ctx.message.id) {
-                return ctx.reply({ content: "This Tally control panel is no longer active.", flags: MessageFlags.Ephemeral });
-            }
         }
 
         const credential = route.credential;
@@ -35,53 +33,36 @@ export default commandModule({
 
         if (!canUseTallyCredential(credential, ctx.user.id)) {
             await ctx.deferReply({ flags: MessageFlags.Ephemeral });
-            if (!ctx.channel || !("send" in ctx.channel)) {
+            const channel = ctx.channel;
+            if (!channel || !("send" in channel)) {
                 return ctx.editReply("I couldn't post an approval request in this channel.");
             }
-            const existing = await prisma.tallyRefreshRequest.findFirst({
-                where: {
+            const outcome = await requestTallyApproval(
+                {
                     routeId: route.id,
                     credentialId: credential.id,
-                    requesterId: ctx.user.id,
-                    status: "pending",
-                    expiresAt: { gt: new Date() },
-                },
-                select: { id: true },
-            });
-            if (existing) return ctx.editReply("An approval request is already pending for you.");
-            const request = await prisma.tallyRefreshRequest.create({
-                data: {
-                    routeId: route.id,
-                    credentialId: credential.id,
-                    requesterId: ctx.user.id,
                     ownerId: credential.ownerId,
+                    requesterId: ctx.user.id,
                     channelId: ctx.channelId,
-                    expiresAt: new Date(Date.now() + 10 * 60_000),
                 },
-            });
-            try {
-                const controls = new ActionRowBuilder<ButtonBuilder>().addComponents(
-                    new ButtonBuilder().setCustomId(`tally-approval/${request.id}/approve`).setLabel("Approve").setStyle(ButtonStyle.Success),
-                    new ButtonBuilder().setCustomId(`tally-approval/${request.id}/deny`).setLabel("Deny").setStyle(ButtonStyle.Secondary),
-                );
-                const message = await ctx.channel.send({
+                async (requestId) => (await channel.send({
                     content: `<@${credential.ownerId}> <@${ctx.user.id}> requested a Tally refresh. Approve using your saved key? This request expires in 10 minutes.`,
-                    components: [controls],
+                    components: [buildTallyApprovalButtons(requestId)],
                     allowedMentions: { users: [credential.ownerId], parse: [] },
-                });
-                await prisma.tallyRefreshRequest.update({ where: { id: request.id }, data: { messageId: message.id } });
-                return ctx.editReply("The key owner was notified. No API request will be made unless they approve.");
-            } catch {
-                await prisma.tallyRefreshRequest.deleteMany({ where: { id: request.id } });
-                return ctx.editReply("I couldn't send the approval request. No API request was made.");
-            }
+                })).id,
+            );
+            return ctx.editReply({
+                sent: "The key owner was notified. No API request will be made unless they approve.",
+                pending: "An approval request is already pending for you.",
+                failed: "I couldn't send the approval request. No API request was made.",
+            }[outcome]);
         }
 
         await ctx.deferReply({ flags: MessageFlags.Ephemeral });
         try {
-            const apiKey = await getSavedTallyApiKey(prisma, credential.id);
+            const apiKey = await getSavedTallyApiKey(credential.id);
             if (!apiKey) return ctx.editReply("The saved key is no longer available.");
-            const result = await refreshTallyForm(client, prisma, route.id, apiKey);
+            const result = await refreshTallyForm(tallyDelivery(client), route.id, apiKey);
             if (!result) return ctx.editReply("A submission check is already running or the bot is still starting. Try again shortly.");
             if (result.busy) return ctx.editReply("A Tally check is already running for this form. Try again shortly.");
             return ctx.editReply(`Tally refresh: ${result.fetched} new, ${result.delivered} delivered, ${result.failed} failed, ${result.remaining} queued.`);

@@ -581,9 +581,34 @@ with `/tally-key pro` or `/tally pro`. Both must be on.
 - `/tally-account workspace|folder|team` manages workspaces, folders, members
   and invites with your own key only. Destructive actions ask for confirmation.
 
-`tallyClient.ts` has a typed method for every endpoint. Its types in
-`tallyOpenApi.ts` are generated with `openapi-typescript` from
-https://developers.tally.so/api-reference/openapi.json.
+#### `@gatekeeper/tally-api`
+
+[`packages/tally`](packages/tally) does all Tally work, including reading and
+writing its database tables. It has no Discord dependencies, so any workspace can
+use it. The bot's only Tally utility,
+[`tally.ts`](apps/bot/src/Structures/utils/tally.ts), builds the Discord
+messages, buttons and modals.
+
+- `src/services/` holds the stored data and workflows: keys, forms, delivery,
+  webhooks, approvals, Pro features and changelog alerts. To post responses,
+  pass `startTallyWorker` a `TallyDelivery` that sends them.
+- `src/requests/<area>/` holds one typed function per Tally endpoint. These take
+  the API key as an argument.
+- `src/types.ts` holds the types, with a quick reference at the top.
+- `src/helpers/` holds answer formatting, signature checks, key encryption and
+  report formatting.
+- `src/openapi.ts` is generated with `openapi-typescript` from
+  https://developers.tally.so/api-reference/openapi.json.
+
+```ts
+import { getForm, getSavedTallyApiKey } from "@gatekeeper/tally-api";
+
+const apiKey = await getSavedTallyApiKey(credentialId);
+if (apiKey) await getForm(apiKey, formId);
+```
+
+Importing the package loads `@gatekeeper/config` and `@gatekeeper/database`, so
+it needs the project's environment settings.
 
 #### Staying current with Tally
 

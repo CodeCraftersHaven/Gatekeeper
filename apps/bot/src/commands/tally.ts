@@ -1,18 +1,27 @@
 import { commandModule, CommandType } from "@sern/handler";
 import {
     ApplicationCommandOptionType,
+    AutocompleteInteraction,
     ChannelType,
     MessageFlags,
     PermissionFlagsBits,
 } from "discord.js";
 import {
-    buildOneTimeFormSetupModal,
-    disconnectTallyWebhook,
+    findOwnTallyKey,
     getSavedTallyApiKey,
+    listInheritingTallyRoutes,
     migrateLegacyTallyKey,
-    publishTallySetupPanel,
     registerTallyForm,
+    removeTallyForm,
+    searchTallyForms,
+    setTallyDefaultChannel,
+    setTallyFormPro,
     tallyCredentialChoices,
+} from "@gatekeeper/tally-api";
+import {
+    buildOneTimeFormSetupModal,
+    publishTallySetupPanel,
+    tallyChannelCheck,
     tallyFormProPrompt,
 } from "#utils";
 import { IntegrationContextType, publishConfig } from "#plugins";
@@ -30,25 +39,9 @@ const formRemoveOption = {
     autocomplete: true,
     command: {
         onEvent: [],
-        async execute(ctx, { deps: { prisma } }) {
+        async execute(ctx: AutocompleteInteraction) {
             if (!ctx.guildId) return ctx.respond([]);
-            const search = ctx.options.getFocused();
-            const routes = await prisma.tallyFormRoute.findMany({
-                where: {
-                    guildId: ctx.guildId,
-                    OR: [
-                        { tallyFormId: { contains: search, mode: "insensitive" } },
-                        { tallyFormName: { contains: search, mode: "insensitive" } },
-                    ],
-                },
-                select: { tallyFormId: true, tallyFormName: true },
-                orderBy: { tallyFormId: "asc" },
-                take: 25,
-            });
-            return ctx.respond(routes.map((route) => ({
-                name: `${route.tallyFormName || "Tally form"} (${route.tallyFormId})`.slice(0, 100),
-                value: route.tallyFormId,
-            })));
+            return ctx.respond(await searchTallyForms(ctx.guildId, ctx.options.getFocused()));
         },
     },
 } as const;
@@ -112,8 +105,8 @@ export default commandModule({
                     autocomplete: true,
                     command: {
                         onEvent: [],
-                        async execute(ctx, { deps: { prisma } }) {
-                            return ctx.respond(await tallyCredentialChoices(prisma, ctx.user.id, ctx.options.getFocused()));
+                        async execute(ctx) {
+                            return ctx.respond(await tallyCredentialChoices(ctx.user.id, ctx.options.getFocused()));
                         },
                     },
                 },
@@ -151,7 +144,7 @@ export default commandModule({
             }],
         },
     ],
-    async execute(ctx, { deps: { prisma } }) {
+    async execute(ctx) {
         if (!ctx.guild) {
             return ctx.reply({
                 content: "This command can only be used inside a server.",
@@ -192,19 +185,11 @@ export default commandModule({
                 });
             }
 
-            await prisma.tallyGuildSettings.upsert({
-                where: { guildId },
-                update: { defaultChannelId: channel.id },
-                create: { guildId, defaultChannelId: channel.id },
-            });
+            await setTallyDefaultChannel(guildId, channel.id);
 
             try {
-                const inheritedRoutes = await prisma.tallyFormRoute.findMany({
-                    where: { guildId, channelId: null },
-                    select: { id: true },
-                });
-                for (const route of inheritedRoutes) {
-                    await publishTallySetupPanel(ctx.client, prisma, route.id, channel.id);
+                for (const routeId of await listInheritingTallyRoutes(guildId)) {
+                    await publishTallySetupPanel(ctx.client, routeId, channel.id);
                 }
             } catch {
                 return ctx.reply({
@@ -220,9 +205,7 @@ export default commandModule({
         }
 
         if (subcommand === "clear-default") {
-            const inheritingForms = await prisma.tallyFormRoute.count({
-                where: { guildId, channelId: null },
-            });
+            const inheritingForms = (await listInheritingTallyRoutes(guildId)).length;
             if (inheritingForms > 0) {
                 return ctx.reply({
                     content: `Cannot clear the default while ${inheritingForms} tracked form(s) inherit it. Set a channel override for those forms or remove them first.`,
@@ -230,11 +213,7 @@ export default commandModule({
                 });
             }
 
-            await prisma.tallyGuildSettings.upsert({
-                where: { guildId },
-                update: { defaultChannelId: null },
-                create: { guildId, defaultChannelId: null },
-            });
+            await setTallyDefaultChannel(guildId, null);
 
             return ctx.reply({
                 content: "The server-wide Tally destination has been cleared.",
@@ -263,15 +242,12 @@ export default commandModule({
             let apiKey: string | null = null;
             try {
                 if (credentialId) {
-                    await migrateLegacyTallyKey(prisma, ctx.user.id);
-                    const credential = await prisma.tallyCredential.findFirst({
-                        where: { id: credentialId, ownerId: ctx.user.id },
-                        select: { id: true },
-                    });
+                    await migrateLegacyTallyKey(ctx.user.id);
+                    const credential = await findOwnTallyKey(ctx.user.id, credentialId);
                     if (!credential) {
                         return ctx.reply({ content: "That key is not saved in your profile.", flags: MessageFlags.Ephemeral });
                     }
-                    apiKey = await getSavedTallyApiKey(prisma, credential.id);
+                    apiKey = await getSavedTallyApiKey(credential.id);
                     if (!apiKey) throw new Error("The selected saved key no longer exists.");
                 }
             } catch (error) {
@@ -283,8 +259,7 @@ export default commandModule({
             }
 
             if (!apiKey) {
-                return ctx.interaction.showModal(buildOneTimeFormSetupModal({
-                    userId: ctx.user.id,
+                return ctx.interaction.showModal(buildOneTimeFormSetupModal(ctx.user.id, {
                     guildId,
                     formId,
                     channelId: channel?.id ?? null,
@@ -294,13 +269,14 @@ export default commandModule({
             await ctx.interaction.deferReply({ flags: MessageFlags.Ephemeral });
             let registration: Awaited<ReturnType<typeof registerTallyForm>>;
             try {
-                registration = await registerTallyForm(prisma, guild, {
+                registration = await registerTallyForm({
+                    guildId,
                     formId,
                     apiKey,
                     channelId: channel?.id ?? null,
                     credentialUserId: ctx.user.id,
                     credentialId,
-                });
+                }, tallyChannelCheck(guild));
             } catch (error) {
                 const message = error instanceof Error ? error.message : "Unknown Tally error";
                 return ctx.interaction.editReply(`I couldn't verify or register that form: ${message}`);
@@ -308,12 +284,7 @@ export default commandModule({
             const { route, destinationChannelId } = registration;
 
             try {
-                await publishTallySetupPanel(
-                    ctx.client,
-                    prisma,
-                    route.id,
-                    destinationChannelId,
-                );
+                await publishTallySetupPanel(ctx.client, route.id, destinationChannelId);
             } catch {
                 return ctx.interaction.editReply(
                     `Form \`${formId}\` was registered, but I couldn't post its refresh panel. Check my channel permissions and run \`/tally set-form\` again.`,
@@ -323,7 +294,7 @@ export default commandModule({
             const destination = channel
                 ? `Form \`${formId}\` will post submissions in <#${channel.id}>.`
                 : `Form \`${formId}\` is registered and will use the server default channel.`;
-            const prompt = await tallyFormProPrompt(prisma, apiKey, route);
+            const prompt = await tallyFormProPrompt(apiKey, route);
             return ctx.interaction.editReply({
                 content: `${destination} ${registration.webhookNote} Your saved API key was used; it remains encrypted in your profile and cannot be viewed here.${prompt ? `\n\n${prompt.text}` : ""}`,
                 components: prompt?.components ?? [],
@@ -333,54 +304,22 @@ export default commandModule({
         if (subcommand === "pro") {
             const formId = ctx.options.getString("form_id", true).trim();
             const enabled = ctx.options.getBoolean("enabled", true);
-            const route = await prisma.tallyFormRoute.findUnique({
-                where: { tallyFormId_guildId: { tallyFormId: formId, guildId } },
-                include: { credential: { select: { ownerId: true, proEnabled: true } } },
-            });
-            let content: string;
-            if (!route) {
-                content = `Form \`${formId}\` is not tracked in this server.`;
-            } else if (route.credential?.ownerId !== ctx.user.id) {
-                content = "Only the owner of the form's saved key can change this. For a one-time-key form, run `/tally set-form` again.";
-            } else if (enabled && !route.credential.proEnabled) {
-                content = "Turn on Pro features for that key first with `/tally-key pro`.";
-            } else {
-                await prisma.tallyFormRoute.update({
-                    where: { id: route.id },
-                    data: { proEnabled: enabled, partialsSince: enabled ? new Date() : null },
-                });
-                content = enabled
+            const content = {
+                untracked: `Form \`${formId}\` is not tracked in this server.`,
+                "not-owner": "Only the owner of the form's saved key can change this. For a one-time-key form, run `/tally set-form` again.",
+                "key-off": "Turn on Pro features for that key first with `/tally-key pro`.",
+                updated: enabled
                     ? `Pro features are on for \`${formId}\`. Unfinished responses need **Partial submissions** enabled in the form's Tally settings.`
-                    : `Pro features are off for \`${formId}\`.`;
-            }
+                    : `Pro features are off for \`${formId}\`.`,
+            }[await setTallyFormPro(guildId, formId, ctx.user.id, enabled)];
             return ctx.reply({ content, flags: MessageFlags.Ephemeral });
         }
 
         if (subcommand === "remove-form" || (ctx.options.getSubcommandGroup(false) === "form" && subcommand === "remove")) {
             const formId = ctx.options.getString("form_id", true).trim();
             await ctx.interaction.deferReply({ flags: MessageFlags.Ephemeral });
-            const route = await prisma.tallyFormRoute.findUnique({
-                where: { tallyFormId_guildId: { tallyFormId: formId, guildId } },
-                include: { credential: { select: { id: true, ownerId: true } } },
-            });
-
-            let webhookLeft = Boolean(route?.webhookSecret);
-            if (route?.webhookSecret && route.credential?.ownerId === ctx.user.id) {
-                try {
-                    const apiKey = await getSavedTallyApiKey(prisma, route.credential.id);
-                    if (apiKey) {
-                        await disconnectTallyWebhook(route, apiKey);
-                        webhookLeft = false;
-                    }
-                } catch {
-                    webhookLeft = true;
-                }
-            }
-
-            const deleted = await prisma.tallyFormRoute.deleteMany({
-                where: { tallyFormId: formId, guildId },
-            });
-            if (!deleted.count) {
+            const { removed, webhookLeft } = await removeTallyForm(guildId, formId, ctx.user.id);
+            if (!removed) {
                 return ctx.interaction.editReply(`Form \`${formId}\` was not tracked in this server.`);
             }
             return ctx.interaction.editReply(

@@ -24,6 +24,7 @@
     "@gatekeeper/canvas": "1.0.0",
     "@gatekeeper/config": "1.0.0",
     "@gatekeeper/database": "1.0.0",
+    "@gatekeeper/tally-api": "1.0.0",
     "@gatekeeper/types": "1.0.0",
     "@huggingface/transformers": "^3.8.1",
     "@napi-rs/canvas": "^1.0.8",
@@ -38,7 +39,6 @@
     "googleapis": "^191.0.0",
     "kokoro-js": "^1.2.1",
     "nanoid": "^6.0.1",
-    "pg": "^8.23.0",
     "superagent": "^10.2.1",
     "undici": "^6.29.0"
   },

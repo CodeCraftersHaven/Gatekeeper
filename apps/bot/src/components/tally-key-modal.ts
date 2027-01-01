@@ -1,16 +1,12 @@
 import { commandModule, CommandType } from "@sern/handler";
 import { MessageFlags } from "discord.js";
-import {
-    isTallyUnauthorizedError,
-    saveTallyApiKey,
-    TALLY_API_KEY_INSTRUCTIONS,
-    tallyKeyProPrompt,
-} from "#utils";
+import { isTallyUnauthorizedError, saveTallyApiKey, TALLY_API_KEY_INSTRUCTIONS } from "@gatekeeper/tally-api";
+import { tallyKeyProPrompt } from "#utils";
 
 export default commandModule({
     type: CommandType.Modal,
     name: "tally-key-modal",
-    async execute(ctx, { params, deps: { prisma } }) {
+    async execute(ctx, { params }) {
         const [action, access, memberId] = params?.split("/") ?? [];
         if (
             action !== "save" ||
@@ -35,7 +31,6 @@ export default commandModule({
         await ctx.deferReply({ flags: MessageFlags.Ephemeral });
         try {
             const credentialId = await saveTallyApiKey(
-                prisma,
                 {
                     id: ctx.user.id,
                     username: ctx.user.username,
