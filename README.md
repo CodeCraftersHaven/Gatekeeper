@@ -38,6 +38,27 @@ The project is organized around four connected experiences:
 - An API for authenticated guild management
 - A PostgreSQL-backed data layer for server, user, inventory, and system state
 
+### Leveling ranks
+
+Enable leveling and select an announcement channel in `/setup`. Administrators
+can use `/leveling-admin interval` to set the shared number of levels per rank
+(10 by default), then `/leveling-admin create-role` or `use-role` to configure
+each rank. For example, an interval of 10 makes rank 1 levels 1–10 and rank 2
+levels 11–20. `/leveling-admin list` shows the configured ranges; `remove`
+removes a configuration without deleting the role.
+Administrators can also manage the interval and rank roles in the dashboard's
+Leveling section. Rank changes save immediately; the page's Save changes
+button saves the other leveling settings.
+
+The bot needs Manage Roles, and configured roles must be below its highest role.
+New roles have no permissions; existing roles keep their permissions. Members
+retain earned rank roles, and existing members receive their eligible roles
+the next time they earn XP. Rank-ups with configured roles are announced
+without pings using the rank card; individual levels are not announced.
+Members can view `/leveling rank` or `/leveling level` for their cards.
+After a schema change, update the database with `npm run database:db-push` and
+regenerate the Prisma client before deploying the bot.
+
 ## At A Glance
 
 | Area | What Gatekeeper provides |

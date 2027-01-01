@@ -1,5 +1,5 @@
 import { createCanvas } from 'canvas';
-import { AttachmentBuilder } from 'discord.js';
+import { AttachmentBuilder, escapeMarkdown, type Guild, type GuildMember } from 'discord.js';
 import type { PrismaClient } from '@gatekeeper/database';
 import { LevelUpBuilder, RankCardBuilder } from '@gatekeeper/canvas';
 import type { UserStatus } from '@gatekeeper/canvas';
@@ -31,6 +31,88 @@ export function levelFromTotalXp(totalXp: number): LevelProgress {
         level++;
     }
     return { level, xpIntoLevel: remaining, xpForNextLevel: xpRequiredForLevel(level + 1) };
+}
+
+export function rankForLevel(level: number, levelsPerRank: number): number {
+    return level < 1 ? 0 : Math.floor((level - 1) / levelsPerRank) + 1;
+}
+
+export async function processLevelRankChange(
+    prisma: PrismaClient,
+    guild: Guild,
+    settings: { levelsPerRank: number; channel: string | null },
+    userId: string,
+    previousXp: number,
+    currentXp: number,
+    member?: GuildMember | null,
+    fallbackChannelId?: string,
+) {
+    const previousRank = rankForLevel(levelFromTotalXp(previousXp).level, settings.levelsPerRank);
+    const currentRank = rankForLevel(levelFromTotalXp(currentXp).level, settings.levelsPerRank);
+    if (!currentRank) return;
+
+    const ranks = await prisma.levelRank.findMany({
+        where: { gID: guild.id, rank: { lte: currentRank } },
+        orderBy: { rank: 'asc' },
+    });
+    if (!ranks.length) return;
+
+    try {
+        member ??= await guild.members.fetch(userId);
+    } catch (error) {
+        console.error(`[Leveling] Failed to fetch member ${userId} in ${guild.id}:`, error);
+        return;
+    }
+
+    const crossedRank = ranks.filter(rank => rank.rank > previousRank).at(-1);
+    let earnedRoleName: string | undefined;
+    for (const rank of ranks) {
+        try {
+            const role = guild.roles.cache.get(rank.roleId) ?? await guild.roles.fetch(rank.roleId);
+            if (!role) {
+                console.error(`[Leveling] Rank ${rank.rank} role ${rank.roleId} no longer exists in ${guild.id}.`);
+                continue;
+            }
+            if (!member.roles.cache.has(role.id)) {
+                if (!role.editable) {
+                    console.error(`[Leveling] Cannot assign rank role ${role.id} in ${guild.id}; check Manage Roles and role hierarchy.`);
+                    continue;
+                }
+                await member.roles.add(role, `Earned leveling rank ${rank.rank}`);
+            }
+            if (rank.rank === crossedRank?.rank) earnedRoleName = role.name;
+        } catch (error) {
+            console.error(`[Leveling] Failed to assign rank ${rank.rank} role to ${userId} in ${guild.id}:`, error);
+        }
+    }
+
+    if (!crossedRank || !earnedRoleName) return;
+    const channelId = settings.channel || fallbackChannelId;
+    if (!channelId) {
+        console.error(`[Leveling] No rank announcement channel configured in ${guild.id}.`);
+        return;
+    }
+    try {
+        const channel = guild.channels.cache.get(channelId) ?? await guild.channels.fetch(channelId);
+        if (!channel || !channel.isTextBased() || !('send' in channel)) {
+            console.error(`[Leveling] Rank announcement channel ${channelId} is unavailable in ${guild.id}.`);
+            return;
+        }
+        const safeName = (value: string) => escapeMarkdown(value.replace(/[\r\n]+/g, ' '));
+        await channel.send({
+            content: `🎉 Congratulations **${safeName(member.displayName)}**! You reached **Rank ${crossedRank.rank}** and earned **${safeName(earnedRoleName)}**!`,
+            files: [await buildRankCard({
+                username: member.user.username,
+                avatarUrl: member.displayAvatarURL({ extension: 'png', size: 256 }),
+                totalXp: currentXp,
+                rank: crossedRank.rank,
+                userStatus: member.presence?.status ?? 'online',
+            })],
+            allowedMentions: { parse: [], repliedUser: false },
+        });
+    } catch (error) {
+        console.error(`[Leveling] Failed to announce rank ${crossedRank.rank} for ${userId} in ${guild.id}:`, error);
+    }
 }
 
 export function levelingWeekKey(date = new Date()) {
@@ -93,7 +175,8 @@ export async function resetWeeklyLeveling(prisma: PrismaClient, serverId: string
 
 export async function settleWeeklyLeveling(prisma: PrismaClient, serverId: string, settings: NonNullable<Awaited<ReturnType<typeof resetWeeklyLeveling>>>, top: Array<{ userId: string; weeklyXp: number }>) {
     const xpRewards = [settings.firstReward, settings.secondReward, settings.thirdReward];
-    await prisma.$transaction(async transaction => {
+    return prisma.$transaction(async transaction => {
+        const changes: Array<{ userId: string; previousXp: number; currentXp: number }> = [];
         for (let index = 0; index < top.length; index++) {
             const place = index + 1;
             const coins = settings.participantReward;
@@ -102,7 +185,11 @@ export async function settleWeeklyLeveling(prisma: PrismaClient, serverId: strin
             if (existing) continue;
             await transaction.levelWeeklyReward.create({ data: { id: `${serverId}-${settings.weeklyKey}-${top[index].userId}`, serverId, weekKey: settings.weeklyKey, userId: top[index].userId, place, amount: coins } });
             await transaction.moneyWallet.upsert({ where: { userId_serverId: { userId: top[index].userId, serverId } }, update: { wallet: { increment: coins } }, create: { userId: top[index].userId, serverId, wallet: coins } });
-            if (xp) await transaction.levelUser.update({ where: { userId_serverId: { userId: top[index].userId, serverId } }, data: { xp: { increment: xp } } });
+            if (xp) {
+                const user = await transaction.levelUser.update({ where: { userId_serverId: { userId: top[index].userId, serverId } }, data: { xp: { increment: xp } } });
+                changes.push({ userId: top[index].userId, previousXp: user.xp - xp, currentXp: user.xp });
+            }
         }
+        return changes;
     });
 }

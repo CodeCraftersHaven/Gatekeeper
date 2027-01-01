@@ -100,6 +100,25 @@ export const saveGuildSettings = (guildId: string, settings: Partial<GuildSettin
   });
 export const disableGuildSystem = (guildId: string, system: string) =>
   apiFetch<{ deleted: boolean }>(`/guilds/${guildId}/systems/${system}`, { method: "DELETE" });
+
+export type LevelingRanks = {
+  levelsPerRank: number;
+  ranks: Array<{ rank: number; roleId: string }>;
+  canManage: boolean;
+  roles: Array<{ id: string; name: string; manageable: boolean }>;
+};
+export const getLevelingRanks = (guildId: string) => apiFetch<LevelingRanks>(`/guilds/${guildId}/leveling-ranks`);
+export const saveLevelingInterval = (guildId: string, levelsPerRank: number) =>
+  apiFetch<{ levelsPerRank: number }>(`/guilds/${guildId}/leveling-ranks/interval`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ levelsPerRank }),
+  });
+export const saveLevelingRank = (guildId: string, rank: number, role: { roleId: string } | { name: string }) =>
+  apiFetch<{ rank: number; roleId: string }>(`/guilds/${guildId}/leveling-ranks/${rank}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(role),
+  });
+export const removeLevelingRank = (guildId: string, rank: number) =>
+  apiFetch<{ deleted: boolean }>(`/guilds/${guildId}/leveling-ranks/${rank}`, { method: "DELETE" });
+
 export const getReactionRoles = (guildId: string) => apiFetch<ReactionRoleResponse>(`/guilds/${guildId}/reaction-roles`);
 export const createReactionRolePanel = (guildId: string, panel: { channelId: string; title: string; description: string; entries: Array<{ roleId: string; emoji: string }> }) =>
   apiFetch<{ panel: ReactionRolePanel }>(`/guilds/${guildId}/reaction-roles`, {

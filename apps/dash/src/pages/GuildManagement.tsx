@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { Navbar } from "../components/Navbar";
 import { Spinner } from "../components/Spinner";
 import { GuildNavigationMenu } from "../components/GuildNavigationMenu";
+import { LevelingRanks } from "../components/LevelingRanks";
 import { useAuth } from "../context/AuthContext";
 import { Unauthorized } from "./Unauthorized";
 import {
@@ -53,7 +54,7 @@ const channelFields: Array<{ key: keyof GuildSettings; label: string; descriptio
     { key: "gamingChannelId", label: "Gaming", description: "Channel used for gaming features." },
     { key: "modC", label: "Moderation", description: "Channel used for moderation activity." },
     { key: "countingChannel", label: "Counting channel", description: "Where members maintain the community count." },
-    { key: "levelChannel", label: "Level up notifications", description: "Where level up announcements are sent. Leave unset to post in the channel the member leveled up in." },
+    { key: "levelChannel", label: "Rank-up notifications", description: "Where rank-up announcements are sent. If unset, message XP rank-ups use the member's current channel." },
 ];
 
 const systemGroups = {
@@ -1121,7 +1122,7 @@ export function GuildManagement() {
                             <label className="flex items-center justify-between gap-4">
                                 <span>
                                     <span className="block font-semibold text-white">Leveling system</span>
-                                    <span className="mt-1 block text-sm text-slate-400">Award XP for chatting and enable the /level rank and leaderboard commands.</span>
+                                    <span className="mt-1 block text-sm text-slate-400">Award XP for chatting and enable the /leveling level, rank, and leaderboard commands.</span>
                                 </span>
                                 <input
                                     type="checkbox"
@@ -1134,6 +1135,8 @@ export function GuildManagement() {
                                 {([["levelFirstReward", "1st place XP", 1200], ["levelSecondReward", "2nd place XP", 900], ["levelThirdReward", "3rd place XP", 700], ["levelParticipantReward", "Top 10 participation coins", 100]] as Array<[keyof GuildSettings, string, number]>).map(([key, label, fallback]) => <label key={key} className="block text-sm text-slate-300">{label}<input type="number" min={0} value={Number(settings[key] ?? fallback)} onChange={(event) => updateSetting(key, Number(event.target.value))} className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 text-sm text-white" /></label>)}
                             </div>
                         </section>}
+
+                        {activeSystem === "leveling" && guildId && <LevelingRanks guildId={guildId} />}
 
                         {activeSystem === "welcome" && <section className="mt-5 rounded-2xl border border-white/10 bg-white/5 p-5">
                             <h2 className="font-semibold text-white">Welcome format</h2>

@@ -33,3 +33,5 @@ apps/website/tsconfig.tsbuildinfo
 apps/bot/.sern/command-data-remote.json
 *.yaml
 apps/bot/tests/
+apps/dash/test/
+apps/api/test/

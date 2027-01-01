@@ -457,6 +457,18 @@ model LevelSettings {
     thirdReward       Int     @default(700)
     participantReward Int     @default(100)
     weeklyKey         String  @default("")
+    levelsPerRank     Int     @default(10)
+    ranks             LevelRank[]
+}
+
+model LevelRank {
+    gID      String
+    rank     Int
+    roleId   String
+    settings LevelSettings @relation(fields: [gID], references: [gID], onDelete: Cascade)
+
+    @@id([gID, rank])
+    @@unique([gID, roleId])
 }
 
 model LevelUser {

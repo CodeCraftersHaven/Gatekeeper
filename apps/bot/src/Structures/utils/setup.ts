@@ -83,7 +83,7 @@ function systemSelector(selected?: SetupSystem) {
             { label: 'Community channels', value: 'community', description: 'Configure shared community channel assignments.', default: selected === 'community' },
             { label: 'Counting', value: 'counting', description: 'Configure the counting channel and state.', default: selected === 'counting' },
             { label: 'Server stats', value: 'server-stats', description: 'Configure visible voice-channel member statistics.', default: selected === 'server-stats' },
-            { label: 'Leveling', value: 'leveling', description: 'Configure weekly XP rewards.', default: selected === 'leveling' },
+            { label: 'Leveling', value: 'leveling', description: 'Configure rank roles and weekly XP rewards.', default: selected === 'leveling' },
             { label: 'Reaction roles', value: 'reaction-roles', description: 'Manage reaction-role panels.', default: selected === 'reaction-roles' },
             { label: 'Verification', value: 'verification', description: 'Configure reaction, button, or password verification.', default: selected === 'verification' },
             { label: 'Economy', value: 'economy', description: 'Customize currency and bank settings.', default: selected === 'economy' },
@@ -789,9 +789,10 @@ Non-verified role: **${guild?.nonVerifiedRoleId ? `<@&${guild.nonVerifiedRoleId}
     if (system === 'leveling') {
         const settings = await prisma.levelSettings.upsert({ where: { gID: guildId }, update: {}, create: { gID: guildId } });
         const { currencyName } = await economyLabels(prisma, guildId);
+        const rankCount = await prisma.levelRank.count({ where: { gID: guildId } });
         return container
-            .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## Leveling\nWeekly XP leaderboard is **${settings.enabled ? 'enabled' : 'disabled'}**.\nLevel UpChannel: **${settings.channel ? `<#${settings.channel}>` : 'Not configured'}**\n\n🥇 ${settings.firstReward} XP\n🥈 ${settings.secondReward} XP\n🥉 ${settings.thirdReward} XP\nTop 10 participation: ${settings.participantReward} ${currencyName}`))
-            .addActionRowComponents(new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(new ChannelSelectMenuBuilder().setCustomId('setup-leveling-channel').setPlaceholder('Choose level up channel').setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setDefaultChannels(settings.channel ? [settings.channel] : [])))
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## Leveling\nLeveling is **${settings.enabled ? 'enabled' : 'disabled'}**.\nRank announcement channel: **${settings.channel ? `<#${settings.channel}>` : 'Not configured'}**\nRanks: **${rankCount} roles configured**, ${settings.levelsPerRank} levels per rank.\nUse \`/leveling-admin\` to configure intervals and rank roles. Earned roles are cumulative.\n\n🥇 ${settings.firstReward} XP\n🥈 ${settings.secondReward} XP\n🥉 ${settings.thirdReward} XP\nTop 10 participation: ${settings.participantReward} ${currencyName}`))
+            .addActionRowComponents(new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(new ChannelSelectMenuBuilder().setCustomId('setup-leveling-channel').setPlaceholder('Choose rank announcement channel').setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setDefaultChannels(settings.channel ? [settings.channel] : [])))
             .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('setup-leveling-rewards').setLabel('Edit weekly rewards').setStyle(ButtonStyle.Primary)))
             .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('setup-enable/leveling').setLabel(settings.enabled ? 'Enabled' : 'Enable leveling').setStyle(settings.enabled ? ButtonStyle.Secondary : ButtonStyle.Success)))
             .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('setup-disable/leveling').setLabel('Disable and remove leveling').setStyle(ButtonStyle.Danger)))

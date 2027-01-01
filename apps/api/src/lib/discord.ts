@@ -204,7 +204,23 @@ export async function grantBotChannelPermissions(channelId: string, overwriteId:
 }
 
 export function getBotGuildRoles(guildId: string) {
-  return discordFetch<GuildRole[]>(`/guilds/${guildId}/roles`, env.DISCORD_TOKEN, "Bot");
+  return discordFetch<Array<GuildRole & { permissions: string }>>(`/guilds/${guildId}/roles`, env.DISCORD_TOKEN, "Bot");
+}
+
+export function getBotGuildMember(guildId: string) {
+  return discordFetch<{ roles: string[] }>(`/guilds/${guildId}/members/${env.DISCORD_CLIENT_ID}`, env.DISCORD_TOKEN, "Bot");
+}
+
+export function createBotGuildRole(guildId: string, name: string) {
+  return discordFetch<GuildRole>(`/guilds/${guildId}/roles`, env.DISCORD_TOKEN, "Bot", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, permissions: "0" }),
+  });
+}
+
+export function deleteBotGuildRole(guildId: string, roleId: string) {
+  return discordFetch<void>(`/guilds/${guildId}/roles/${roleId}`, env.DISCORD_TOKEN, "Bot", { method: "DELETE" });
 }
 
 async function imageUrlToDataUri(url: string): Promise<string> {

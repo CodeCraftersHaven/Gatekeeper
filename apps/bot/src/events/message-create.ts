@@ -1,6 +1,6 @@
-import { announceVoiceMessage, buildLevelUpCard, checkEmojis, deleteOnTimeout, env, evaluateCountExpression, failEmojis, levelFromTotalXp, levelingWeekKey, raceCountMessages, randomCountMessage, randomMessage, resetCounter, repeatCountMessages, wrongCountMessages, xpCooldownMs, xpCooldowns, delay } from '#utils';
+import { announceVoiceMessage, checkEmojis, deleteOnTimeout, env, evaluateCountExpression, failEmojis, levelingWeekKey, processLevelRankChange, raceCountMessages, randomCountMessage, randomMessage, resetCounter, repeatCountMessages, wrongCountMessages, xpCooldownMs, xpCooldowns, delay } from '#utils';
 import { EventType, Service, eventModule } from '@sern/handler';
-import { ChannelType, Events, TextChannel } from 'discord.js';
+import { ChannelType, Events } from 'discord.js';
 
 export default eventModule({
     type: EventType.Discord,
@@ -136,24 +136,7 @@ export default eventModule({
                         update: { xp: { increment: xpToAdd }, weeklyXp: { increment: xpToAdd } },
                         create: { userId: message.author.id, serverId: message.guild.id, xp: xpToAdd, weeklyXp: xpToAdd },
                     });
-                    const previousLevel = levelFromTotalXp(levelUser.xp - xpToAdd).level;
-                    const currentLevel = levelFromTotalXp(levelUser.xp).level;
-                    const channelId = levelSettings.channel ?? message.channel.id;
-                    const channel = message.guild.channels.cache.get(channelId);
-
-                    if (!channel) return;
-                    if (currentLevel > previousLevel && channel.isTextBased()) {
-                        await (channel as TextChannel).send({
-                            content: `🎉 ${message.member ?? message.author}, you leveled up to **level ${currentLevel}**!`,
-                            files: [await buildLevelUpCard({
-                                username: message.author.username,
-                                avatarUrl: message.author.displayAvatarURL({ extension: 'png', size: 256 }),
-                                previousLevel,
-                                newLevel: currentLevel,
-                                userStatus: message.member?.presence?.status ?? 'online',
-                            })],
-                        });
-                    }
+                    await processLevelRankChange(prisma, message.guild, levelSettings, message.author.id, levelUser.xp - xpToAdd, levelUser.xp, message.member, message.channel.id);
                 }
             }
         }
