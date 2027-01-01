@@ -5,7 +5,7 @@ import {
     MessageFlags,
     PermissionFlagsBits,
 } from "discord.js";
-import { buildLiveStatusPayload, getProvider, IntegrationContextType } from "#utils";
+import { getProvider, IntegrationContextType } from "#utils";
 import { publishConfig } from "#plugins";
 
 const PLATFORM_CHOICES = [
@@ -128,7 +128,8 @@ export default commandModule({
             type: ApplicationCommandOptionType.Subcommand,
         },
     ],
-    async execute(ctx, { deps: { prisma } }) {
+    async execute(ctx, { deps }) {
+        const { prisma } = deps;
         if (!ctx.guildId) {
             return ctx.reply({
                 content: "This command can only be used inside a server.",
@@ -139,8 +140,14 @@ export default commandModule({
         const sub = ctx.options.getSubcommand();
 
         if (sub === "status") {
-            await ctx.interaction.deferReply();
-            return ctx.interaction.editReply(await buildLiveStatusPayload(prisma, ctx.guildId));
+            await ctx.interaction.deferReply({ flags: MessageFlags.Ephemeral });
+            try {
+                const { message, edited } = await deps.sticky.showLiveStatus(ctx.guildId, ctx.interaction.channelId);
+                return ctx.interaction.editReply(`${edited ? "Updated" : "Posted"} the live status: ${message.url}`);
+            } catch (error) {
+                console.error("[LiveStatus] Failed to show status:", error);
+                return ctx.interaction.editReply("Could not post the live status. Check that I can view and send messages in this channel.");
+            }
         }
 
         const targetUser = ctx.options.getUser("user") ?? ctx.user;

@@ -9,7 +9,7 @@ export default eventModule({
   type: EventType.Discord,
   execute: async (rawClient) => {
     const client = rawClient as Gatekeeper;
-    const [prisma, logger] = Services("prisma", "@sern/logger");
+    const [prisma, logger, sticky] = Services("prisma", "@sern/logger", "sticky");
 
     const shardId = client.shard ? client.shard.ids[0] : 0;
     const totalShards = client.shard?.count ?? 1;
@@ -46,6 +46,9 @@ export default eventModule({
 
     setInterval(() => void client.updatePresence?.(), 60 * 1000);
     startTallySubmissionWorker(client, prisma);
+    // Runs on every shard; each one only refreshes its own guilds.
+    setInterval(() => void sticky.refreshDueLiveStatuses()
+      .catch(error => logger.error(`[Shard #${shardId}] Failed to refresh live statuses: ${error}`)), 15 * 1000);
 
     for (const guild of client.guilds.cache.values()) {
       void syncInviteTracking(guild, prisma).catch(error =>

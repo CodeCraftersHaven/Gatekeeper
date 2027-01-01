@@ -9,6 +9,7 @@ export default eventModule({
         const client = Service('@sern/client');
         const prisma = Service('prisma');
         await prisma.youtubeUploadSubscription.deleteMany({ where: { guildId: guild.id } });
+        await prisma.liveStatusMessage.deleteMany({ where: { guildId: guild.id } });
 
         const channel = await client.channels.fetch('1578191496031641630') as TextChannel;
         if (channel?.isTextBased()) {

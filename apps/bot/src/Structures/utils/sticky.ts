@@ -1,6 +1,14 @@
 import { Init } from "@sern/handler";
 import { PrismaClient } from '@gatekeeper/database'
-import { BaseGuildTextChannel, ContainerBuilder, EmbedBuilder, MessageFlags, SeparatorBuilder, TextDisplayBuilder, type MessageCreateOptions } from "discord.js";
+import { BaseGuildTextChannel, ContainerBuilder, DiscordAPIError, EmbedBuilder, MessageFlags, RESTJSONErrorCodes, SeparatorBuilder, TextDisplayBuilder, type ButtonInteraction, type MessageCreateOptions } from "discord.js";
+import { buildLiveStatusPayload } from './streams/statusRenderer.js';
+
+const liveStatusRefreshMs = 5 * 60 * 1000;
+const nextLiveStatusRefresh = () => new Date(Date.now() + liveStatusRefreshMs);
+
+function isDiscordError(error: unknown, ...codes: RESTJSONErrorCodes[]) {
+    return error instanceof DiscordAPIError && codes.includes(error.code as RESTJSONErrorCodes);
+}
 
 export type StickyContent = {
     channelId: string;
@@ -30,6 +38,8 @@ export class Sticky implements Init {
     private db: PrismaClient
     private deps: Dependencies
     private messageCounts = new Map<string, number>()
+    private liveStatusQueues = new Map<string, Promise<unknown>>()
+    private isRefreshingLiveStatuses = false
 
     constructor(deps: Dependencies) {
         this.deps = deps;
@@ -157,11 +167,103 @@ export class Sticky implements Init {
         }
     }
 
+    // Keeps the timer, button, command, and repost from replacing or editing the same message at once.
+    private queueLiveStatus<T>(guildId: string, task: () => Promise<T>): Promise<T> {
+        const run = (this.liveStatusQueues.get(guildId) ?? Promise.resolve()).then(task);
+        this.liveStatusQueues.set(guildId, run.catch(() => undefined));
+        return run;
+    }
+
+    private async fetchLiveStatusChannel(channelId: string) {
+        const channel = await this.deps['@sern/client'].channels.fetch(channelId);
+        if (!channel?.isTextBased() || channel.isDMBased()) throw new Error('Choose a text channel in this server.');
+        return channel;
+    }
+
+    private async editLiveStatus(guildId: string, record: { channelId: string; messageId: string }) {
+        const channel = await this.fetchLiveStatusChannel(record.channelId);
+        return channel.messages.edit(record.messageId, await buildLiveStatusPayload(this.db, guildId));
+    }
+
+    private saveLiveStatus(guildId: string, channelId: string, messageId: string) {
+        const data = { channelId, messageId, nextRefreshAt: nextLiveStatusRefresh() };
+        return this.db.liveStatusMessage.upsert({ where: { guildId }, update: data, create: { guildId, ...data } });
+    }
+
+    async showLiveStatus(guildId: string, channelId: string) {
+        return this.queueLiveStatus(guildId, async () => {
+            const existing = await this.db.liveStatusMessage.findUnique({ where: { guildId } });
+            if (existing) {
+                try {
+                    const message = await this.editLiveStatus(guildId, existing);
+                    await this.saveLiveStatus(guildId, existing.channelId, message.id);
+                    return { message, edited: true };
+                } catch (error) {
+                    if (!isDiscordError(error, RESTJSONErrorCodes.UnknownChannel, RESTJSONErrorCodes.UnknownMessage, RESTJSONErrorCodes.MissingAccess)) throw error;
+                }
+            }
+
+            const channel = await this.fetchLiveStatusChannel(channelId);
+            const message = await channel.send(await buildLiveStatusPayload(this.db, guildId));
+            await this.saveLiveStatus(guildId, channelId, message.id);
+            return { message, edited: false };
+        });
+    }
+
+    async refreshLiveStatus(interaction: ButtonInteraction<'cached' | 'raw'>) {
+        const { guildId, channelId, message } = interaction;
+        return this.queueLiveStatus(guildId, async () => {
+            const existing = await this.db.liveStatusMessage.findUnique({ where: { guildId } });
+            await interaction.editReply(await buildLiveStatusPayload(this.db, guildId));
+            // Older status messages are adopted only when nothing is being tracked yet.
+            if (!existing || existing.messageId === message.id) await this.saveLiveStatus(guildId, channelId, message.id);
+        });
+    }
+
+    async refreshDueLiveStatuses() {
+        if (this.isRefreshingLiveStatuses) return;
+        this.isRefreshingLiveStatuses = true;
+        try {
+            const due = await this.db.liveStatusMessage.findMany({
+                where: { guildId: { in: [...this.deps['@sern/client'].guilds.cache.keys()] }, nextRefreshAt: { lte: new Date() } },
+            });
+            for (const { guildId } of due) {
+                await this.queueLiveStatus(guildId, async () => {
+                    // A manual refresh may have reset the timer while this one was waiting.
+                    const record = await this.db.liveStatusMessage.findUnique({ where: { guildId } });
+                    if (!record || record.nextRefreshAt.getTime() > Date.now()) return;
+                    await this.db.liveStatusMessage.update({ where: { guildId }, data: { nextRefreshAt: nextLiveStatusRefresh() } });
+                    try {
+                        await this.editLiveStatus(guildId, record);
+                    } catch (error) {
+                        if (!isDiscordError(error, RESTJSONErrorCodes.UnknownChannel, RESTJSONErrorCodes.UnknownMessage)) throw error;
+                        await this.db.liveStatusMessage.delete({ where: { guildId } });
+                    }
+                }).catch(error => console.error(`Failed to refresh live status in guild ${guildId}`, error));
+            }
+        } finally {
+            this.isRefreshingLiveStatuses = false;
+        }
+    }
+
+    private async repostLiveStatus(guildId: string, channelId: string) {
+        return this.queueLiveStatus(guildId, async () => {
+            const record = await this.db.liveStatusMessage.findUnique({ where: { guildId } });
+            if (record?.channelId !== channelId) return;
+            const channel = await this.fetchLiveStatusChannel(channelId);
+            const message = await channel.send(await buildLiveStatusPayload(this.db, guildId));
+            await this.saveLiveStatus(guildId, channelId, message.id);
+            await channel.messages.delete(record.messageId).catch(() => undefined);
+        });
+    }
+
     async handleMessage(guildId: string, channelId: string) {
         const stickies = await this.db.sticky.findMany({
             where: { stickySettingsGuildId: guildId, channelId, stickySettings: { enabled: true } },
         });
-        if (!stickies.length) return;
+        const liveStatus = await this.db.liveStatusMessage.findUnique({ where: { guildId } });
+        const hasLiveStatus = liveStatus?.channelId === channelId;
+        if (!stickies.length && !hasLiveStatus) return;
 
         const key = `${guildId}:${channelId}`;
         const nextCount = (this.messageCounts.get(key) ?? 0) + 1;
@@ -170,6 +272,12 @@ export class Sticky implements Init {
             return;
         }
         this.messageCounts.set(key, 0);
+
+        if (hasLiveStatus) {
+            await this.repostLiveStatus(guildId, channelId)
+                .catch(error => console.error(`Failed to repost live status in guild ${guildId}`, error));
+        }
+        if (!stickies.length) return;
 
         const channel = await this.deps['@sern/client'].channels.fetch(channelId);
         if (!(channel instanceof BaseGuildTextChannel)) return;

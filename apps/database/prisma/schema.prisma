@@ -520,6 +520,15 @@ model User {
     username             String
 }
 
+model LiveStatusMessage {
+    guildId       String   @id
+    channelId     String
+    messageId     String
+    nextRefreshAt DateTime
+
+    @@index([nextRefreshAt])
+}
+
 model Sticky {
     id                    String          @id @default(cuid())
     channelId             String

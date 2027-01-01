@@ -699,6 +699,14 @@ Administrators can manage the same settings from the Bot Profile page in the
 dashboard, including a live preview of the nickname, avatar, banner, and about
 me before saving, and a one-click reset back to the bot's defaults.
 
+### Live Status
+
+`/live status` keeps one status message per server. It refreshes automatically
+every 5 minutes, and the **Refresh Status** button restarts that timer. Running the
+command again updates the existing message and links to it; a new one is posted
+only if the old one is no longer available. Like sticky messages, it is reposted
+after 5 member messages in its channel.
+
 ### Statistics and Channel Counters
 
 The bot tracks server statistics separately from guild configuration.
