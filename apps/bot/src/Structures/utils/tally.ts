@@ -189,10 +189,18 @@ export function buildTallyApprovalButtons(requestId: string) {
     );
 }
 
+export function buildTallyPostApprovalButtons(requestId: string) {
+    return row(
+        button(`tally-post-approval/${requestId}/approve`, "Approve", ButtonStyle.Success),
+        button(`tally-post-approval/${requestId}/deny`, "Deny", ButtonStyle.Secondary),
+    );
+}
+
 export function buildTallyApiKeyModal(
     customId: string,
     title: string,
     placeholder = "One-time only; not saved, logged, or echoed back",
+    required = true,
 ): ModalBuilder {
     return new ModalBuilder()
         .setCustomId(customId)
@@ -204,7 +212,7 @@ export function buildTallyApiKeyModal(
                     new TextInputBuilder()
                         .setCustomId("api-key")
                         .setStyle(TextInputStyle.Short)
-                        .setRequired(true)
+                        .setRequired(required)
                         .setMaxLength(512)
                         .setPlaceholder(placeholder),
                 ),
@@ -220,10 +228,9 @@ const PICK_PAGE = 25;
 type PanelStep = Extract<TallyPanelView, { step: unknown }>["step"];
 type PanelOpener = ChatInputCommandInteraction<"cached"> | ModalSubmitInteraction<"cached">;
 
-function tallyPanelCaller(
+export function tallyPanelCaller(
     interaction: PanelOpener | MessageComponentInteraction<"cached">,
-): TallyPanelCaller {
-    const { client, guild, member } = interaction;
+): TallyPanelCaller {    const { client, guild, member } = interaction;
     return {
         guildId: guild.id,
         actor: {
@@ -235,6 +242,30 @@ function tallyPanelCaller(
         host: {
             assertChannel: tallyChannelCheck(guild),
             publishPanel: (routeId, channelId) => publishTallySetupPanel(client, routeId, channelId),
+            async findMessage(channelId, messageId) {
+                try {
+                    const channel = await guild.channels.fetch(channelId);
+                    if (!channel?.isTextBased()) return null;
+                    return (await channel.messages.fetch({ message: messageId, force: true })).url;
+                } catch {
+                    return null;
+                }
+            },
+            async postResponse(channelId, page) {
+                const messageId = await tallyDelivery(client).send({ channelId, messageId: null, page });
+                const url = `https://discord.com/channels/${guild.id}/${channelId}/${messageId}`;
+                return { messageId, url };
+            },
+            async requestPostApproval(channelId, request) {
+                const channel = await guild.channels.fetch(channelId);
+                if (!channel?.isTextBased()) throw new Error("I couldn't post the approval request.");
+                const approver = request.approverId ? `<@${request.approverId}> ` : "An admin: ";
+                return (await channel.send({
+                    content: `${approver}<@${request.requesterId}> wants to post response \`${request.submissionId}\` of **${clip(request.formName, 100)}** here. This request expires in 10 minutes.`,
+                    components: [buildTallyPostApprovalButtons(request.requestId)],
+                    allowedMentions: { users: request.approverId ? [request.approverId] : [], parse: [] },
+                })).id;
+            },
             async canViewChannel(channelId) {
                 const channel = await guild.channels.fetch(channelId).catch(() => null);
                 return channel?.permissionsFor(member).has(PermissionFlagsBits.ViewChannel) ?? false;
@@ -259,6 +290,16 @@ function addStep(container: ContainerBuilder, step: PanelStep, id: (control: str
     if (step.type === "done") {
         container.addTextDisplayComponents(text(clip(step.text, 3_900)));
         if (step.file) container.addFileComponents(new FileBuilder().setURL(`attachment://${step.file.name}`));
+        return;
+    }
+    if (step.type === "responses") {
+        container.addTextDisplayComponents(text(clip(step.text, 3_900)));
+        for (let start = 0; start < step.responses.length; start += 5) {
+            container.addActionRowComponents(row(...step.responses.slice(start, start + 5).map((response) =>
+                response.url
+                    ? new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(response.id).setURL(response.url)
+                    : button(id(`send/${response.id}`), response.id, ButtonStyle.Primary))));
+        }
         return;
     }
     container.addTextDisplayComponents(text(`### ${clip(step.title, 1_000)}`));
@@ -322,8 +363,9 @@ export function renderTallyPanel(view: TallyPanelView, guild: Guild) {
     const files: AttachmentBuilder[] = [];
 
     if ("categories" in view) {
-        container.addTextDisplayComponents(text(
-            `## Tally\nPlan: **${view.plan}**\n-# Your API key is held in memory for 15 minutes. It is not saved unless you choose to save it, and it can never be viewed.`,
+        container.addTextDisplayComponents(text(view.keyless
+            ? "## Tally\n-# Opened without an API key: you can view responses posted in channels you can see."
+            : `## Tally\nPlan: **${view.plan}**\n-# Your API key is held in memory for 15 minutes. It is not saved unless you choose to save it, and it can never be viewed.`,
         ));
         for (const category of view.categories) {
             container
@@ -339,7 +381,7 @@ export function renderTallyPanel(view: TallyPanelView, guild: Guild) {
         const { step } = view;
         addStep(container, step, id, guild);
         container.addActionRowComponents(row(
-            button(id("home"), step.type === "done" ? "Back to menu" : "Back", ButtonStyle.Secondary),
+            button(id("home"), step.type === "done" || step.type === "responses" ? "Back to menu" : "Back", ButtonStyle.Secondary),
         ));
         if (step.type === "done" && step.file) {
             files.push(new AttachmentBuilder(Buffer.from(step.file.content), { name: step.file.name }));

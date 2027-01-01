@@ -648,6 +648,7 @@ model TallyFormRoute {
     submissions     TallySubmission[]
     credential      TallyCredential?      @relation(fields: [credentialId], references: [id], onDelete: SetNull)
     refreshRequests TallyRefreshRequest[]
+    postRequests    TallyPostRequest[]
 
     @@unique([tallyFormId, guildId])
     @@index([credentialUserId])
@@ -665,6 +666,22 @@ model TallyCredential {
     requests     TallyRefreshRequest[]
 
     @@unique([ownerId, nickname])
+}
+
+model TallyPostRequest {
+    id           String         @id @default(cuid())
+    routeId      String
+    submissionId String
+    requesterId  String
+    channelId    String
+    messageId    String?
+    /// The response, when the server doesn't store it yet.
+    payload      Json?
+    expiresAt    DateTime
+    status       String         @default("pending")
+    route        TallyFormRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+
+    @@index([routeId, status])
 }
 
 model TallyRefreshRequest {
@@ -710,6 +727,7 @@ model TallySubmission {
     qaJson            Json
     isPartial         Boolean        @default(false)
     discordMessageId  String?
+    discordChannelId  String?
     currentPage       Int            @default(0)
     pageSize          Int            @default(3)
     deliveryStatus    String         @default("pending")

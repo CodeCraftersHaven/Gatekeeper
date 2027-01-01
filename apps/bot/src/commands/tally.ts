@@ -16,7 +16,7 @@ export default commandModule({
     options: [
         {
             name: "apikey",
-            description: "Your Tally API key (not saved unless you choose to). Leave empty to type it privately.",
+            description: "Your Tally API key (not saved unless you choose to). Leave empty to type it or go without.",
             type: ApplicationCommandOptionType.String,
             required: false,
         },
@@ -31,7 +31,8 @@ export default commandModule({
             return interaction.showModal(buildTallyApiKeyModal(
                 "tally-panel",
                 "Open your Tally panel",
-                "Not saved unless you choose to save it",
+                "Leave empty to only view posted responses",
+                false,
             ));
         }
         return openTallyPanelReply(interaction, apiKey);

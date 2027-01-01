@@ -535,6 +535,17 @@ with access to the channel. Other members can request a refresh; the key owner i
 pinged in the form channel and must approve within ten minutes, admins included.
 Deleting a saved key stops automatic polling for its forms.
 
+**Submissions → List responses** shows a button for each response of a form the
+server tracks. It links to the response's post, or, if that message is gone or
+unreachable, posts it again in the form's channel and links to the new one.
+Besides your own forms, it lists tracked forms whose channel you can see, using
+the responses the server has stored. This also works without an API key: leave
+the key prompt empty.
+
+Admins, the form's tracker and members allowed on its saved key repost directly.
+Anyone else with access to the channel sends an approval request there, which the
+tracker or an admin has ten minutes to answer.
+
 New responses post almost immediately. Registering a form creates a webhook on
 it in Tally, pointing to `<API_BASE_URL>/tally/webhook/<route-id>` and signed
 with its own secret. The API verifies and queues the response, then notifies the

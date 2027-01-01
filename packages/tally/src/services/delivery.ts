@@ -76,6 +76,18 @@ export async function turnTallyPage(
     return page;
 }
 
+/** The form's own channel, otherwise the server default. */
+export async function tallyDestinationChannel(
+    route: { channelId: string | null; guildId: string },
+): Promise<string | null> {
+    if (route.channelId) return route.channelId;
+    const settings = await db().tallyGuildSettings.findUnique({
+        where: { guildId: route.guildId },
+        select: { defaultChannelId: true },
+    });
+    return settings?.defaultChannelId ?? null;
+}
+
 let delivering = false;
 
 export async function processTallyQueue(delivery: TallyDelivery, routeId?: string) {
@@ -116,13 +128,7 @@ export async function processTallyQueue(delivery: TallyDelivery, routeId?: strin
             if (claim.count === 0) continue;
 
             try {
-                const defaultChannel = submission.tallyFormRoute.channelId
-                    ? null
-                    : await db().tallyGuildSettings.findUnique({
-                        where: { guildId: submission.tallyFormRoute.guildId },
-                        select: { defaultChannelId: true },
-                    });
-                const channelId = submission.tallyFormRoute.channelId ?? defaultChannel?.defaultChannelId;
+                const channelId = await tallyDestinationChannel(submission.tallyFormRoute);
                 if (!channelId) {
                     throw new Error(
                         `No destination channel is configured for Tally form ${submission.tallyFormRoute.tallyFormId}`,
@@ -131,10 +137,14 @@ export async function processTallyQueue(delivery: TallyDelivery, routeId?: strin
 
                 const page = paginateTallySubmission(submission, submission.currentPage);
                 const messageId = await delivery.send({ channelId, messageId: submission.discordMessageId, page });
+                // An unchanged ID is still wherever it was first posted.
+                const postedChannelId = messageId === submission.discordMessageId
+                    ? submission.discordChannelId ?? channelId
+                    : channelId;
 
                 await db().tallySubmission.update({
                     where: { id: submission.id },
-                    data: { discordMessageId: messageId, currentPage: page.page },
+                    data: { discordMessageId: messageId, discordChannelId: postedChannelId, currentPage: page.page },
                 });
                 await db().tallySubmission.updateMany({
                     where: { id: submission.id, deliveryStatus: "processing" },

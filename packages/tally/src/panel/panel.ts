@@ -57,7 +57,7 @@ export type TallyPanelInput =
 
 export type TallyPanelCategory = { id: string; name: string; description: string; options: TallyOption[] };
 
-export type TallyPanelView = { token: string; seq: number; plan: TallyPlan } & (
+export type TallyPanelView = { token: string; seq: number; plan: TallyPlan; keyless: boolean } & (
     | { categories: TallyPanelCategory[] }
     | { step: TallyStep }
 );
@@ -90,7 +90,7 @@ function isHidden(category: TallyCategory, context: TallyFlowContext): boolean {
 }
 
 async function view(token: string, session: Session): Promise<TallyPanelView> {
-    const base = { token, seq: session.seq, plan: session.context.plan };
+    const base = { token, seq: session.seq, plan: session.context.plan, keyless: !session.context.apiKey };
     if (session.step) return { ...base, step: session.step };
 
     const categories: TallyPanelCategory[] = [];
@@ -98,6 +98,7 @@ async function view(token: string, session: Session): Promise<TallyPanelView> {
         if (isHidden(category, session.context)) continue;
         const options: TallyOption[] = [];
         for (const action of category.actions) {
+            if (!session.context.apiKey && !action.keyless) continue;
             if (action.available && !(await action.available(session.context))) continue;
             options.push({ label: action.label, value: action.id, description: action.description });
         }
@@ -120,16 +121,18 @@ async function advance(session: Session, flow: TallyFlow, answer?: unknown): Pro
     }
 }
 
-/** Checks the key with Tally and starts a panel. */
+/** Checks the key with Tally and starts a panel; without a key, only keyless actions are offered. */
 export async function openTallyPanel(
     input: TallyPanelCaller & { apiKey: string; profile: TallyFlowContext["profile"] },
 ): Promise<TallyPanelView | { error: string }> {
     const apiKey = input.apiKey.trim();
-    let plan: TallyPlan;
+    let plan: TallyPlan = "FREE";
     try {
-        await verifyTallyApiKey(apiKey);
-        plan = await fetchTallyPlan(apiKey);
-        await migrateLegacyTallyKey(input.actor.userId);
+        if (apiKey) {
+            await verifyTallyApiKey(apiKey);
+            plan = await fetchTallyPlan(apiKey);
+            await migrateLegacyTallyKey(input.actor.userId);
+        }
     } catch (error) {
         const rejected = isTallyUnauthorizedError(error);
         const reason = rejected ? "Tally rejected that API key." : describeTallyError(error);
@@ -180,6 +183,7 @@ export async function useTallyPanel(
             const category = TALLY_CATEGORIES.find((item) => item.id === input.category);
             const action = category?.actions.find((item) => item.id === input.action);
             if (!category || !action || isHidden(category, session.context)) return null;
+            if (!session.context.apiKey && !action.keyless) return null;
             if (action.available && !(await action.available(session.context))) return null;
             session.flow = action.run(session.context);
             delete session.step;

@@ -4,6 +4,7 @@
  */
 import { listForms } from "../requests/forms/listForms.js";
 import type { TallyActor } from "../services/permissions.js";
+import type { TallyPostHost } from "../services/posts.js";
 import type { TallyFormSummary, TallyPlan } from "../types.js";
 
 export interface TallyOption {
@@ -27,20 +28,20 @@ export type TallyStep =
     /** `channelIds` null means any text channel; `skip` answers null. */
     | { type: "channel"; title: string; channelIds: string[] | null; skip?: string }
     | { type: "user"; title: string }
+    /** Response IDs with their post's link; answering with an ID posts that response. */
+    | { type: "responses"; text: string; responses: { id: string; url: string | null }[] }
     | { type: "form"; title: string; fields: TallyField[] }
     | { type: "confirm"; title: string; yes: string; no: string; danger: boolean }
     | { type: "done"; text: string; file?: { name: string; content: string } };
 
 /** What the bot provides for things only Discord knows. */
-export interface TallyHost {
-    assertChannel(channelId: string): Promise<void>;
+export interface TallyHost extends TallyPostHost {
     publishPanel(routeId: string, channelId: string): Promise<void>;
-    canViewChannel(channelId: string): Promise<boolean>;
 }
 
 export interface TallyFlowContext {
     guildId: string;
-    /** The key the panel was opened with; held in memory only. */
+    /** The key the panel was opened with; held in memory only. Empty if opened without one. */
     apiKey: string;
     plan: TallyPlan;
     profile: { id: string; username: string; avatar: string | null };
@@ -58,6 +59,8 @@ export interface TallyAction {
     description: string;
     /** Hides the action when false. */
     available?: (ctx: TallyFlowContext) => boolean | Promise<boolean>;
+    /** Also offered on a panel opened without an API key. */
+    keyless?: boolean;
     run: (ctx: TallyFlowContext) => TallyFlow;
 }
 

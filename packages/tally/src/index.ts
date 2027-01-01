@@ -86,6 +86,11 @@ export {
     type TallyPage,
 } from "./services/delivery.js";
 export { describeTallyError } from "./services/errors.js";
+export {
+    answerTallyPostRequest,
+    type TallyPostApprovalRequest,
+    type TallyPostHost,
+} from "./services/posts.js";
 export * from "./services/forms.js";
 export * from "./services/insights.js";
 export {
