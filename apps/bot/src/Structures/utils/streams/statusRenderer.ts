@@ -24,6 +24,7 @@ export async function buildLiveStatusPayload(
     const offline = accounts.filter((a) => !a.isLive);
 
     const categories = new Map<string, string>();
+    const urls = new Map<string, string>();
     const platforms = new Set(live.map((account) => account.platform));
     await Promise.all([...platforms].map(async (platform) => {
         const provider = getProvider(platform);
@@ -36,6 +37,8 @@ export async function buildLiveStatusPayload(
                 if (account.platform !== platform) continue;
                 const category = streams.get(account.handle.toLowerCase())?.category;
                 if (category) categories.set(account.id, category);
+                const url = streams.get(account.handle.toLowerCase())?.url;
+                if (url) urls.set(account.id, url);
             }
         } catch (error) {
             console.error(`[LiveStatus] Failed to fetch ${provider.label} categories:`, error);
@@ -49,7 +52,7 @@ export async function buildLiveStatusPayload(
         for (const acc of live) {
             const label = getProvider(acc.platform)?.label ?? acc.platform;
             const category = categories.get(acc.id);
-            lines.push(`• <@${acc.userId}> — **${label}**: [\`${acc.handle}\`${category ? ` — ${escapeMarkdown(category.replace(/[\r\n]+/g, " "))}` : ""}](<${acc.url}>)`);
+            lines.push(`• <@${acc.userId}> — **${label}**: [\`${acc.handle}\`${category ? ` — ${escapeMarkdown(category.replace(/[\r\n]+/g, " "))}` : ""}](<${urls.get(acc.id) ?? ""}>)`);
         }
     } else {
         lines.push("### ⚫ No one is live right now");
