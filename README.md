@@ -615,6 +615,11 @@ YouTube Upload Alerts page in the dashboard. The notification template supports
 rendered message before saving. Mentions in custom messages are not allowed to
 ping members.
 
+The dashboard labels YouTube upload alerts and per-server bot profiles as
+premium features. Without premium access, their settings are read-only and the
+dashboard links to the app's Discord store. Refresh the dashboard after
+subscribing; the dashboard's Stripe button is a disabled placeholder.
+
 Premium access supports personal subscriptions and guild subscriptions.
 Personal subscriptions grant access to the subscribing user; guild subscriptions
 grant access to all members in that server. A user's YouTube alert setup is

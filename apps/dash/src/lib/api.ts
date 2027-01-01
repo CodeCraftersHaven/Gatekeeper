@@ -138,7 +138,7 @@ export type YoutubeUploadSetup = {
   lastVideoId: string | null;
 };
 export const getYoutubeUploadSetup = (guildId: string) =>
-  apiFetch<{ subscription: YoutubeUploadSetup | null }>(`/guilds/${guildId}/youtube-uploads`);
+  apiFetch<{ subscription: YoutubeUploadSetup | null; premium: boolean }>(`/guilds/${guildId}/youtube-uploads`);
 export const saveYoutubeUploadSetup = (guildId: string, setup: Pick<YoutubeUploadSetup, "channelId" | "youtubeChannelId" | "messageTemplate">) =>
   apiFetch<{ subscription: YoutubeUploadSetup }>(`/guilds/${guildId}/youtube-uploads`, {
     method: "PUT",

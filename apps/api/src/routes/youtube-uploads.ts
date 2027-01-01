@@ -153,10 +153,11 @@ export default async function youtubeUploadRoutes(fastify: FastifyInstance) {
     fastify.get<{ Params: Params }>("/:guildId/youtube-uploads", { preHandler: fastify.authenticate }, async (request, reply) => {
         try {
             await requireAdministrator(fastify, request.params.guildId, request.user.accessToken);
-            const subscription = await fastify.prisma.youtubeUploadSubscription.findUnique({
-                where: { userId: request.user.id },
-            });
-            return { subscription };
+            const [subscription, premium] = await Promise.all([
+                fastify.prisma.youtubeUploadSubscription.findUnique({ where: { userId: request.user.id } }),
+                hasPremiumAccess(fastify, request.user.id, request.params.guildId),
+            ]);
+            return { subscription, premium };
         } catch (error) {
             fastify.log.error({ err: error, guildId: request.params.guildId }, "Failed to load YouTube upload setup.");
             return sendError(reply, error, "Failed to load YouTube upload setup.");

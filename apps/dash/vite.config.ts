@@ -7,6 +7,7 @@ export default defineConfig({
   envDir: false,
   define: {
     "import.meta.env.VITE_API_BASE_URL": JSON.stringify(env.API_BASE_URL),
+    "import.meta.env.VITE_DISCORD_CLIENT_ID": JSON.stringify(env.DISCORD_CLIENT_ID),
   },
   server: {
     proxy: {

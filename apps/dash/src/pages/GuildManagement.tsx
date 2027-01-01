@@ -127,6 +127,20 @@ const systemGroups = {
 type SystemKey = keyof typeof systemGroups;
 type StickyDraft = Omit<StickyMessage, "id" | "messageId"> & { id?: string };
 
+const premiumSystems: ReadonlySet<SystemKey> = new Set(["youtubeUploads", "botProfile"]);
+
+function PremiumNotice() {
+    return (
+        <div className="rounded-2xl border border-amber-400/20 bg-amber-400/10 p-5 text-sm text-amber-100">
+            <p>This is a premium feature. Subscribe through Discord, then refresh this page to unlock it.</p>
+            <div className="mt-4 flex flex-wrap gap-3">
+                <a href={`https://discord.com/application-directory/${encodeURIComponent(import.meta.env.VITE_DISCORD_CLIENT_ID)}/store`} target="_blank" rel="noreferrer" className="rounded-lg bg-discord-blurple px-4 py-2.5 font-semibold text-white transition hover:bg-discord-blurple/90">Subscribe with Discord</a>
+                <button type="button" disabled className="cursor-not-allowed rounded-lg border border-white/15 px-4 py-2.5 font-semibold text-slate-400 opacity-60">Stripe — coming soon</button>
+            </div>
+        </div>
+    );
+}
+
 function channelOptionLabel(channel: GuildChannel) {
     const marker = channel.type === 2 || channel.type === 13 ? "🔊" : channel.type === 4 ? "▾" : channel.type === 15 ? "💬" : "#";
     return `${marker} ${channel.name}`;
@@ -249,11 +263,14 @@ export function GuildManagement() {
     });
     const [youtubeSubscription, setYoutubeSubscription] = useState<YoutubeUploadSetup | null>(null);
     const [youtubeLoading, setYoutubeLoading] = useState(false);
+    const [youtubeAccess, setYoutubeAccess] = useState<{ guildId: string; premium: boolean } | null>(null);
     const [temporaryVoiceSetup, setTemporaryVoiceSetup] = useState({ triggerChannelId: "", categoryId: "", defaultUserLimit: 0 });
     const [botProfileDraft, setBotProfileDraft] = useState({ nickname: "", avatarUrl: "", bannerUrl: "", bio: "" });
     const [botProfileUpdatedAt, setBotProfileUpdatedAt] = useState<string | null>(null);
-    const [botProfilePremium, setBotProfilePremium] = useState(true);
+    const [botProfileAccess, setBotProfileAccess] = useState<{ guildId: string; premium: boolean } | null>(null);
     const [botProfileLoading, setBotProfileLoading] = useState(false);
+    const youtubePremium = Boolean(youtubeAccess && youtubeAccess.guildId === guildId && youtubeAccess.premium);
+    const botProfilePremium = Boolean(botProfileAccess && botProfileAccess.guildId === guildId && botProfileAccess.premium);
 
     useEffect(() => {
         if (!guildId) return;
@@ -333,9 +350,13 @@ export function GuildManagement() {
 
     useEffect(() => {
         if (!guildId || activeSystem !== "youtubeUploads") return;
+        let cancelled = false;
+        setYoutubeAccess(null);
         setYoutubeLoading(true);
         getYoutubeUploadSetup(guildId)
-            .then(({ subscription }) => {
+            .then(({ subscription, premium }) => {
+                if (cancelled) return;
+                setYoutubeAccess({ guildId, premium });
                 setYoutubeSubscription(subscription);
                 if (subscription?.guildId === guildId) {
                     setYoutubeSetup({
@@ -351,8 +372,9 @@ export function GuildManagement() {
                     });
                 }
             })
-            .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load YouTube upload setup."))
-            .finally(() => setYoutubeLoading(false));
+            .catch((err) => { if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to load YouTube upload setup."); })
+            .finally(() => { if (!cancelled) setYoutubeLoading(false); });
+        return () => { cancelled = true; };
     }, [guildId, activeSystem, channels]);
 
     useEffect(() => {
@@ -368,10 +390,13 @@ export function GuildManagement() {
 
     useEffect(() => {
         if (!guildId || activeSystem !== "botProfile") return;
+        let cancelled = false;
+        setBotProfileAccess(null);
         setBotProfileLoading(true);
         getBotProfileSettings(guildId)
             .then(({ settings, premium }) => {
-                setBotProfilePremium(premium);
+                if (cancelled) return;
+                setBotProfileAccess({ guildId, premium });
                 setBotProfileDraft({
                     nickname: settings?.nickname ?? "",
                     avatarUrl: settings?.avatarUrl ?? "",
@@ -380,8 +405,9 @@ export function GuildManagement() {
                 });
                 setBotProfileUpdatedAt(settings?.updatedAt ?? null);
             })
-            .catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load the bot's profile settings."))
-            .finally(() => setBotProfileLoading(false));
+            .catch((err) => { if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to load the bot's profile settings."); })
+            .finally(() => { if (!cancelled) setBotProfileLoading(false); });
+        return () => { cancelled = true; };
     }, [guildId, activeSystem]);
 
     const welcomeBackgroundUrl = settings.welcomeBackgroundUrl?.trim() || defaultWelcomeBackgroundUrl;
@@ -487,7 +513,7 @@ export function GuildManagement() {
     };
 
     const saveYoutubeSetup = async () => {
-        if (!guildId) return;
+        if (!guildId || !youtubePremium) return;
         if (youtubeSubscription && youtubeSubscription.guildId !== guildId) return;
         setSaving(true);
         setError(null);
@@ -552,7 +578,7 @@ export function GuildManagement() {
     };
 
     const resetBotProfile = async () => {
-        if (!guildId || !window.confirm("Reset the bot's nickname, avatar, banner, and about me back to their defaults in this server?")) return;
+        if (!guildId || !botProfilePremium || !window.confirm("Reset the bot's nickname, avatar, banner, and about me back to their defaults in this server?")) return;
         setSaving(true);
         setError(null);
         setNotice(null);
@@ -690,11 +716,12 @@ export function GuildManagement() {
                             <div>
                                 {!activeSystem && <span className="text-xs font-semibold uppercase tracking-[0.25em] text-discord-green">Guild control</span>}
                                 <h1 className="mt-3 text-3xl font-semibold text-white">{activeSystem ? systemGroups[activeSystem].label : guildName}</h1>
+                                {activeSystem && premiumSystems.has(activeSystem) && <span className="mt-3 inline-block rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-xs font-semibold text-amber-200">Premium</span>}
                                 <p className="mt-2 text-slate-400">{activeSystem ? systemGroups[activeSystem].description : "Configure Gatekeeper systems and the channels they use."}</p>
                             </div>
                             <div className="flex flex-wrap justify-end gap-3">
                                 {activeSystem && activeSystem !== "youtubeUploads" && activeSystem !== "botProfile" && <button type="button" onClick={() => void disableSystem()} disabled={saving} className="rounded-lg border border-red-400/40 px-5 py-2.5 text-sm font-semibold text-red-300 transition hover:border-red-300 hover:text-red-200 disabled:cursor-wait disabled:opacity-60">Disable system</button>}
-                                <button type="button" onClick={() => void save()} disabled={saving || (activeSystem === "youtubeUploads" && (youtubeLoading || Boolean(youtubeSubscription && youtubeSubscription.guildId !== guildId))) || (activeSystem === "botProfile" && (botProfileLoading || !botProfilePremium))} className="rounded-lg bg-discord-green px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-discord-green/90 disabled:cursor-wait disabled:opacity-60">
+                                <button type="button" onClick={() => void save()} disabled={saving || (activeSystem === "youtubeUploads" && (youtubeLoading || !youtubePremium || Boolean(youtubeSubscription && youtubeSubscription.guildId !== guildId))) || (activeSystem === "botProfile" && (botProfileLoading || !botProfilePremium))} className="rounded-lg bg-discord-green px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-discord-green/90 disabled:cursor-not-allowed disabled:opacity-60">
                                     {saving ? "Saving…" : "Save changes"}
                                 </button>
                             </div>
@@ -707,6 +734,7 @@ export function GuildManagement() {
                                 <Link key={key} to={`/dashboard/guilds/${guildId}/${key}`} className="group flex flex-col rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:border-discord-green/60 hover:bg-white/[0.08]">
                                     <span className="text-xs font-semibold uppercase tracking-[0.2em] text-discord-green">System <span className="holiday-icon" aria-hidden="true" /></span>
                                     <span className="mt-3 block text-lg font-semibold text-white">{group.label}</span>
+                                    {premiumSystems.has(key) && <span className="mt-2 self-start rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-xs font-semibold text-amber-200">Premium</span>}
                                     <span className="mt-2 block text-sm leading-6 text-slate-400">{group.description}</span>
                                     <span className="mt-auto block pt-5 text-sm font-semibold text-slate-300 transition group-hover:text-white">Open settings <span aria-hidden="true">→</span></span>
                                 </Link>
@@ -883,6 +911,7 @@ export function GuildManagement() {
                         </section>}
 
                         {activeSystem === "youtubeUploads" && <section className="mt-8 space-y-5">
+                            {!youtubeLoading && youtubeAccess?.guildId === guildId && !youtubePremium && <PremiumNotice />}
                             {youtubeLoading ? <div className="flex items-center gap-3 py-8 text-slate-400"><Spinner /> Loading YouTube alert setup…</div> : youtubeSubscription && youtubeSubscription.guildId !== guildId ? (
                                 <div className="rounded-2xl border border-amber-400/20 bg-amber-400/10 p-5 text-sm text-amber-100">
                                     Your YouTube alert is already configured in another server ({youtubeSubscription.guildId}). Remove it there before setting it up here.
@@ -890,6 +919,7 @@ export function GuildManagement() {
                             ) : <>
                                 <div className="grid gap-5 lg:grid-cols-2">
                                     <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+                                      <fieldset disabled={!youtubePremium} className="disabled:opacity-60">
                                         <h2 className="font-semibold text-white">{youtubeSubscription ? "Edit your YouTube alert" : "Set up a YouTube alert"}</h2>
                                         <p className="mt-1 text-sm text-slate-400">Choose a YouTube channel and where new uploads should be posted. Each user can configure alerts in one server.</p>
                                         <label className="mt-4 block text-sm text-slate-300">YouTube channel ID, URL, or handle
@@ -905,6 +935,7 @@ export function GuildManagement() {
                                             <textarea value={youtubeSetup.messageTemplate} onChange={(event) => setYoutubeSetup((current) => ({ ...current, messageTemplate: event.target.value }))} maxLength={2000} rows={5} className="mt-2 w-full rounded-lg border border-white/15 bg-[#121722] px-3 py-2.5 font-mono text-sm text-white" />
                                         </label>
                                         <p className="mt-2 text-xs leading-5 text-slate-400">Use <code className="text-discord-green">{"{video_title}"}</code> and <code className="text-discord-green">{"{video_link}"}</code> where you want the new upload&apos;s title and link. Mentions in the message will not ping members.</p>
+                                      </fieldset>
                                         {youtubeSubscription && <button type="button" onClick={() => void removeYoutubeSetup()} disabled={saving} className="mt-5 rounded-lg border border-red-400/40 px-4 py-2.5 text-sm font-semibold text-red-300 hover:border-red-300 disabled:opacity-60">Remove alert setup</button>}
                                     </div>
 
@@ -918,9 +949,7 @@ export function GuildManagement() {
 
                         {activeSystem === "botProfile" && <section className="mt-8 space-y-5">
                             {botProfileLoading ? <div className="flex items-center gap-3 py-8 text-slate-400"><Spinner /> Loading bot profile…</div> : <>
-                                {!botProfilePremium && <div className="rounded-2xl border border-amber-400/20 bg-amber-400/10 p-5 text-sm text-amber-100">
-                                    Customizing the bot's profile for this server is a premium feature. Subscribe with <code className="text-amber-200">/premium subscribe</code> in Discord, then come back here to set it up.
-                                </div>}
+                                {botProfileAccess?.guildId === guildId && !botProfilePremium && <PremiumNotice />}
                                 <div className="grid gap-5 lg:grid-cols-2">
                                     <fieldset disabled={!botProfilePremium} className="rounded-2xl border border-white/10 bg-white/5 p-5 disabled:opacity-60">
                                         <h2 className="font-semibold text-white">Profile for this server</h2>
