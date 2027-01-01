@@ -48,7 +48,7 @@ export async function buildLiveStatusPayload(
     const lines: string[] = [];
 
     if (live.length > 0) {
-        lines.push(`### 🔴 Currently Live (${live.length})`);
+        lines.push(`### 🟣 Currently Live (${live.length})`);
         for (const acc of live) {
             const label = getProvider(acc.platform)?.label ?? acc.platform;
             const category = categories.get(acc.id);

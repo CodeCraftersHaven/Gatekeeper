@@ -251,7 +251,16 @@ export class Sticky implements Init {
             const record = await this.db.liveStatusMessage.findUnique({ where: { guildId } });
             if (record?.channelId !== channelId) return;
             const channel = await this.fetchLiveStatusChannel(channelId);
-            const message = await channel.send(await buildLiveStatusPayload(this.db, guildId));
+            const payload = await buildLiveStatusPayload(this.db, guildId);
+            try {
+                // Editing first confirms nobody deleted the status, so a repost never brings it back.
+                await channel.messages.edit(record.messageId, payload);
+            } catch (error) {
+                if (!isDiscordError(error, RESTJSONErrorCodes.UnknownMessage)) throw error;
+                await this.db.liveStatusMessage.delete({ where: { guildId } });
+                return;
+            }
+            const message = await channel.send(payload);
             await this.saveLiveStatus(guildId, channelId, message.id);
             await channel.messages.delete(record.messageId).catch(() => undefined);
         });
