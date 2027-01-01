@@ -16,7 +16,7 @@ const botFile = fileURLToPath(
 );
 
 const manager = new ShardingManager(botFile, {
-    totalShards: 'auto',
+    totalShards: 5, // Temporary shard test; restore 'auto' after testing.
     shardList: 'auto',
     mode: 'process',
     respawn: true,
