@@ -5,6 +5,7 @@ import { GuildCard } from "../components/GuildCard";
 import { Spinner } from "../components/Spinner";
 import { getGuilds } from "../lib/api";
 import { ApiError } from "../lib/api";
+import { sortGuilds } from "../lib/sortGuilds";
 
 export function Dashboard() {
   const [guilds, setGuilds] = useState<Guild[] | null>(null);
@@ -15,7 +16,7 @@ export function Dashboard() {
 
     getGuilds()
       .then((data) => {
-        if (!cancelled) setGuilds(data);
+        if (!cancelled) setGuilds(sortGuilds(data));
       })
       .catch((err) => {
         if (cancelled) return;
