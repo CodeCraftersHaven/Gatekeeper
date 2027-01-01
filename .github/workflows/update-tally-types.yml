@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BRANCH: automation/tally-api-types
-      TYPES: packages/tally/src/openapi.ts
+      TYPES: packages/tally/src/openapi.ts packages/tally/src/responses.ts
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -30,10 +30,10 @@ jobs:
       - name: Look for changes
         id: diff
         run: |
-          if git diff --quiet -- "$TYPES"; then exit 0; fi
+          if git diff --quiet -- $TYPES; then exit 0; fi
           # Skip if the open pull request already holds exactly these types.
           if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[]')" ] &&
-             git fetch origin "$BRANCH" && git diff --quiet FETCH_HEAD -- "$TYPES"; then
+             git fetch origin "$BRANCH" && git diff --quiet FETCH_HEAD -- $TYPES; then
             exit 0
           fi
           echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -66,7 +66,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BRANCH"
-          git add "$TYPES"
+          git add $TYPES
           git commit -m "chore(tally): update API types"
           git push --force origin "$BRANCH"
 

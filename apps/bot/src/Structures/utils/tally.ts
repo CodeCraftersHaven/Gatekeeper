@@ -1,32 +1,48 @@
 import {
     ActionRowBuilder,
+    AttachmentBuilder,
     ButtonBuilder,
     ButtonStyle,
+    ChannelSelectMenuBuilder,
+    ChannelType,
     ContainerBuilder,
+    FileBuilder,
+    FileUploadBuilder,
     LabelBuilder,
     MessageFlags,
     ModalBuilder,
     PermissionFlagsBits,
     SectionBuilder,
+    StringSelectMenuBuilder,
+    StringSelectMenuOptionBuilder,
     TextDisplayBuilder,
     TextInputBuilder,
     TextInputStyle,
+    UserSelectMenuBuilder,
+    type ButtonInteraction,
+    type ChatInputCommandInteraction,
     type Client,
     type Guild,
+    type Interaction,
+    type MessageComponentInteraction,
+    type ModalMessageModalSubmitInteraction,
+    type ModalSubmitInteraction,
 } from "discord.js";
 import {
-    createPendingFormSetup,
-    createTallyConfirmation,
-    getTallyFormProOffer,
-    getTallyKeyProPlan,
     getTallyRoute,
+    openTallyPanel,
+    peekTallyPanel,
     saveTallySetupMessage,
     startTallyUpdateWatcher,
     startTallyWorker,
+    useTallyPanel,
     type TallyDelivery,
-    type TallyFormSetup,
     type TallyPage,
+    type TallyPanelCaller,
+    type TallyPanelInput,
+    type TallyPanelView,
 } from "@gatekeeper/tally-api";
+import { isOwner } from "./premium.js";
 
 const ACCENT = 0x5865f2;
 
@@ -75,14 +91,6 @@ export function buildTallyPaginator(page: TallyPage) {
             button(`tally/${page.id}/previous`, "Previous", ButtonStyle.Secondary).setDisabled(page.page === 0),
             button(`tally/${page.id}/next`, "Next", ButtonStyle.Primary).setDisabled(page.page >= page.totalPages - 1),
         )],
-        allowedMentions: { parse: [] },
-    };
-}
-
-export function buildTallyReport(report: string) {
-    return {
-        flags: MessageFlags.IsComponentsV2 as const,
-        components: [new ContainerBuilder().setAccentColor(ACCENT).addTextDisplayComponents(text(clip(report, 3_900)))],
         allowedMentions: { parse: [] },
     };
 }
@@ -174,14 +182,6 @@ export function startTallyServices(client: Client): void {
     });
 }
 
-export function buildTallyConfirmation(userId: string, run: () => Promise<string>) {
-    const token = createTallyConfirmation(userId, run);
-    return row(
-        button(`tally-confirm/${token}/yes`, "Confirm", ButtonStyle.Danger),
-        button(`tally-confirm/${token}/no`, "Cancel", ButtonStyle.Secondary),
-    );
-}
-
 export function buildTallyApprovalButtons(requestId: string) {
     return row(
         button(`tally-approval/${requestId}/approve`, "Approve", ButtonStyle.Success),
@@ -189,50 +189,12 @@ export function buildTallyApprovalButtons(requestId: string) {
     );
 }
 
-function proButtons(kind: "key" | "form", id: string) {
-    return row(
-        button(`tally-pro/${kind}/${id}/yes`, "Use Pro features", ButtonStyle.Success),
-        button(`tally-pro/${kind}/${id}/no`, "No thanks", ButtonStyle.Secondary),
-    );
-}
-
-export async function tallyKeyProPrompt(apiKey: string, credentialId: string) {
-    const plan = await getTallyKeyProPlan(apiKey);
-    if (!plan) return null;
-    return {
-        text: `This key is on Tally ${plan}. Use Pro features with it (unfinished responses, insights, workspaces and team tools)? You'll also be asked for each form.`,
-        components: [proButtons("key", credentialId)],
-    };
-}
-
-export async function tallyFormProPrompt(
-    apiKey: string,
-    route: { id: string; tallyFormId: string; credentialId: string | null },
-) {
-    const offer = await getTallyFormProOffer(apiKey, route);
-    if (!offer) return null;
-    if (offer.keyProOff) {
-        return {
-            text: `This key is on Tally ${offer.plan}, but Pro features are off for it. Turn them on with \`/tally-key pro\`, then run \`/tally set-form\` again.`,
-            components: [],
-        };
-    }
-    const partialsHint = offer.partialsOn
-        ? ""
-        : " Also turn on **Partial submissions** in this form's Tally settings, or there will be no unfinished responses to show.";
-    return {
-        text: `Use Tally ${offer.plan} features for this form? Unfinished responses will post here, marked as unfinished.${partialsHint}`,
-        components: [proButtons("form", route.id)],
-    };
-}
-
 export function buildTallyApiKeyModal(
     customId: string,
     title: string,
     placeholder = "One-time only; not saved, logged, or echoed back",
-    withNickname = false,
 ): ModalBuilder {
-    const modal = new ModalBuilder()
+    return new ModalBuilder()
         .setCustomId(customId)
         .setTitle(title)
         .addLabelComponents(
@@ -247,25 +209,228 @@ export function buildTallyApiKeyModal(
                         .setPlaceholder(placeholder),
                 ),
         );
-    if (withNickname) {
-        modal.addLabelComponents(
-            new LabelBuilder()
-                .setLabel("Key nickname")
-                .setTextInputComponent(
-                    new TextInputBuilder()
-                        .setCustomId("nickname")
-                        .setStyle(TextInputStyle.Short)
-                        .setRequired(true)
-                        .setMaxLength(40),
-                ),
-        );
-    }
-    return modal;
 }
 
-export function buildOneTimeFormSetupModal(userId: string, setup: TallyFormSetup): ModalBuilder {
-    return buildTallyApiKeyModal(
-        `tally-set-form-key/${createPendingFormSetup(userId, setup)}`,
-        "One-time Tally API key",
-    );
+// ---- The `/tally` panel ----
+
+export const TALLY_PANEL_UNAVAILABLE = "This panel expired or that control is out of date. Run `/tally` again.";
+const PANEL_FAILED = "Something went wrong. Run `/tally` again.";
+const PICK_PAGE = 25;
+
+type PanelStep = Extract<TallyPanelView, { step: unknown }>["step"];
+type PanelOpener = ChatInputCommandInteraction<"cached"> | ModalSubmitInteraction<"cached">;
+
+function tallyPanelCaller(
+    interaction: PanelOpener | MessageComponentInteraction<"cached">,
+): TallyPanelCaller {
+    const { client, guild, member } = interaction;
+    return {
+        guildId: guild.id,
+        actor: {
+            userId: interaction.user.id,
+            roleIds: [...member.roles.cache.keys()],
+            isAdmin: interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild),
+            isBotOwner: isOwner(interaction.user.id),
+        },
+        host: {
+            assertChannel: tallyChannelCheck(guild),
+            publishPanel: (routeId, channelId) => publishTallySetupPanel(client, routeId, channelId),
+            async canViewChannel(channelId) {
+                const channel = await guild.channels.fetch(channelId).catch(() => null);
+                return channel?.permissionsFor(member).has(PermissionFlagsBits.ViewChannel) ?? false;
+            },
+        },
+    };
+}
+
+function selectOption(option: { label: string; value: string; description?: string }) {
+    const builder = new StringSelectMenuOptionBuilder()
+        .setLabel(clip(option.label || "Untitled", 100))
+        .setValue(option.value);
+    if (option.description) builder.setDescription(clip(option.description.replace(/\s+/g, " "), 100));
+    return builder;
+}
+
+function selectRow<T extends StringSelectMenuBuilder | ChannelSelectMenuBuilder | UserSelectMenuBuilder>(menu: T) {
+    return new ActionRowBuilder<T>().addComponents(menu);
+}
+
+function addStep(container: ContainerBuilder, step: PanelStep, id: (control: string) => string, guild: Guild) {
+    if (step.type === "done") {
+        container.addTextDisplayComponents(text(clip(step.text, 3_900)));
+        if (step.file) container.addFileComponents(new FileBuilder().setURL(`attachment://${step.file.name}`));
+        return;
+    }
+    container.addTextDisplayComponents(text(`### ${clip(step.title, 1_000)}`));
+
+    if (step.type === "pick") {
+        const pages = Math.ceil(step.options.length / PICK_PAGE);
+        const options = step.options.slice(step.page * PICK_PAGE, (step.page + 1) * PICK_PAGE);
+        container.addActionRowComponents(selectRow(
+            new StringSelectMenuBuilder()
+                .setCustomId(id("pick"))
+                .setPlaceholder(pages > 1 ? `Page ${step.page + 1} of ${pages}` : "Choose one")
+                .addOptions(options.map(selectOption)),
+        ));
+        if (pages > 1) {
+            container.addActionRowComponents(row(
+                button(id("page/-1"), "Previous", ButtonStyle.Secondary).setDisabled(step.page === 0),
+                button(id("page/1"), "Next", ButtonStyle.Secondary).setDisabled(step.page >= pages - 1),
+            ));
+        }
+    } else if (step.type === "channel") {
+        if (step.channelIds) {
+            const channels = step.channelIds
+                .flatMap((channelId) => guild.channels.cache.get(channelId) ?? [])
+                .slice(0, PICK_PAGE);
+            if (channels.length) {
+                container.addActionRowComponents(selectRow(
+                    new StringSelectMenuBuilder()
+                        .setCustomId(id("channel"))
+                        .setPlaceholder("Choose a channel")
+                        .addOptions(channels.map((channel) => selectOption({ label: `#${channel.name}`, value: channel.id }))),
+                ));
+            } else {
+                container.addTextDisplayComponents(text("The channels you were allowed to use no longer exist. Ask an admin to update `/setup`."));
+            }
+        } else {
+            container.addActionRowComponents(selectRow(
+                new ChannelSelectMenuBuilder()
+                    .setCustomId(id("channel"))
+                    .setPlaceholder("Choose a channel")
+                    .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
+            ));
+        }
+        if (step.skip) container.addActionRowComponents(row(button(id("skip"), step.skip, ButtonStyle.Secondary)));
+    } else if (step.type === "user") {
+        container.addActionRowComponents(selectRow(
+            new UserSelectMenuBuilder().setCustomId(id("user")).setPlaceholder("Choose a member"),
+        ));
+    } else if (step.type === "form") {
+        container.addActionRowComponents(row(button(id("open"), "Enter details", ButtonStyle.Primary)));
+    } else {
+        container.addActionRowComponents(row(
+            button(id("yes"), step.yes, step.danger ? ButtonStyle.Danger : ButtonStyle.Success),
+            button(id("no"), step.no, ButtonStyle.Secondary),
+        ));
+    }
+}
+
+export function renderTallyPanel(view: TallyPanelView, guild: Guild) {
+    const id = (control: string) => `tally-panel/${view.token}/${view.seq}/${control}`;
+    const container = new ContainerBuilder().setAccentColor(ACCENT);
+    const files: AttachmentBuilder[] = [];
+
+    if ("categories" in view) {
+        container.addTextDisplayComponents(text(
+            `## Tally\nPlan: **${view.plan}**\n-# Your API key is held in memory for 15 minutes. It is not saved unless you choose to save it, and it can never be viewed.`,
+        ));
+        for (const category of view.categories) {
+            container
+                .addTextDisplayComponents(text(`**${category.name}**\n- ${category.description}`))
+                .addActionRowComponents(selectRow(
+                    new StringSelectMenuBuilder()
+                        .setCustomId(id(`action/${category.id}`))
+                        .setPlaceholder("Choose an action")
+                        .addOptions(category.options.map(selectOption)),
+                ));
+        }
+    } else {
+        const { step } = view;
+        addStep(container, step, id, guild);
+        container.addActionRowComponents(row(
+            button(id("home"), step.type === "done" ? "Back to menu" : "Back", ButtonStyle.Secondary),
+        ));
+        if (step.type === "done" && step.file) {
+            files.push(new AttachmentBuilder(Buffer.from(step.file.content), { name: step.file.name }));
+        }
+    }
+
+    return {
+        flags: MessageFlags.IsComponentsV2 as const,
+        components: [container],
+        files,
+        attachments: [],
+        allowedMentions: { parse: [] },
+    };
+}
+
+/** Checks the key and replies with a new panel that only the caller can see. */
+export async function openTallyPanelReply(interaction: PanelOpener, apiKey: string): Promise<void> {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const { id, username, avatar } = interaction.user;
+    try {
+        const view = await openTallyPanel({
+            ...tallyPanelCaller(interaction),
+            apiKey,
+            profile: { id, username, avatar },
+        });
+        await interaction.editReply("error" in view ? view.error : renderTallyPanel(view, interaction.guild));
+    } catch {
+        await interaction.editReply(PANEL_FAILED);
+    }
+}
+
+/** Applies a control or modal on a panel and redraws it. */
+export async function updateTallyPanel(
+    interaction: MessageComponentInteraction<"cached"> | ModalMessageModalSubmitInteraction<"cached">,
+    params: string | undefined,
+    input: TallyPanelInput,
+): Promise<void> {
+    const [token = "", seq] = params?.split("/") ?? [];
+    await interaction.deferUpdate();
+    try {
+        const view = await useTallyPanel(token, Number(seq), input, tallyPanelCaller(interaction));
+        if (!view) {
+            await interaction.followUp({ content: TALLY_PANEL_UNAVAILABLE, flags: MessageFlags.Ephemeral });
+            return;
+        }
+        await interaction.editReply(renderTallyPanel(view, interaction.guild));
+    } catch {
+        await interaction.followUp({ content: PANEL_FAILED, flags: MessageFlags.Ephemeral });
+    }
+}
+
+function findFormStep(interaction: Interaction<"cached">, params: string | undefined) {
+    const [token = "", seq] = params?.split("/") ?? [];
+    const step = peekTallyPanel(token, Number(seq), interaction.user.id, interaction.guildId);
+    return step?.type === "form" ? step : null;
+}
+
+/** The "Enter details" button: a modal has to be the first response. */
+export async function showTallyPanelModal(interaction: ButtonInteraction<"cached">, params: string | undefined): Promise<void> {
+    const step = findFormStep(interaction, params);
+    if (!step) {
+        await interaction.reply({ content: TALLY_PANEL_UNAVAILABLE, flags: MessageFlags.Ephemeral });
+        return;
+    }
+    const [token, seq] = params!.split("/");
+    const modal = new ModalBuilder().setCustomId(`tally-panel/${token}/${seq}/form`).setTitle(clip(step.title, 45));
+    for (const field of step.fields) {
+        const label = new LabelBuilder().setLabel(clip(field.label, 45));
+        if (field.file) {
+            label.setFileUploadComponent(new FileUploadBuilder().setCustomId(field.id).setRequired(field.required ?? false));
+        } else {
+            const input = new TextInputBuilder()
+                .setCustomId(field.id)
+                .setStyle(field.paragraph ? TextInputStyle.Paragraph : TextInputStyle.Short)
+                .setRequired(field.required ?? false);
+            if (field.value) input.setValue(clip(field.value, 4_000));
+            label.setTextInputComponent(input);
+        }
+        modal.addLabelComponents(label);
+    }
+    await interaction.showModal(modal);
+}
+
+/** The values typed into a panel modal, or null if the panel moved on. */
+export function readTallyPanelModal(interaction: ModalSubmitInteraction<"cached">, params: string | undefined) {
+    const step = findFormStep(interaction, params);
+    if (!step) return null;
+    return Object.fromEntries(step.fields.map((field) => [
+        field.id,
+        field.file
+            ? interaction.fields.getUploadedFiles(field.id)?.first()?.url ?? ""
+            : interaction.fields.getTextInputValue(field.id),
+    ]));
 }

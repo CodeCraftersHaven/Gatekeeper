@@ -22,15 +22,6 @@ export async function getSavedTallyApiKey(credentialId: string): Promise<string 
     return credential ? decryptTallyApiKey(credential.encryptedKey) : null;
 }
 
-/** The user's own decrypted key, only if Pro features are on for it. */
-export async function getTallyAccountKey(userId: string, credentialId: string): Promise<string | null> {
-    const credential = await db().tallyCredential.findFirst({
-        where: { id: credentialId, ownerId: userId, proEnabled: true },
-        select: { encryptedKey: true },
-    });
-    return credential ? decryptTallyApiKey(credential.encryptedKey) : null;
-}
-
 export async function migrateLegacyTallyKey(userId: string): Promise<void> {
     await db().$transaction(async (tx) => {
         const profile = await tx.user.findUnique({

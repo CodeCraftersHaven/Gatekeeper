@@ -25,10 +25,10 @@ export async function getTallyInsightsAccess(
         return { error: "You don't have access to this form's channel." };
     }
     if (!route.credential) {
-        return { error: "Insights need a saved key. Register the form again with `/tally set-form` and select one." };
+        return { error: "Insights need a saved key. Track the form again from `/tally` and choose one." };
     }
     if (!route.proEnabled || !route.credential.proEnabled) {
-        return { error: "Pro features are off for this form. The key owner can turn them on with `/tally pro`." };
+        return { error: "Pro features are off for this form. The key owner can turn them on in `/tally`." };
     }
     if (!canUseTallyCredential(route.credential, userId)) {
         return { error: "The key owner hasn't allowed you to use their key." };

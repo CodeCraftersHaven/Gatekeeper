@@ -1,7 +1,9 @@
 #!/usr/bin/env sh
 # Regenerates the Tally API types from the published OpenAPI spec.
 set -eu
-output="$(cd "$(dirname "$0")/.." && pwd)/packages/tally/src/openapi.ts"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+output="$root/packages/tally/src/openapi.ts"
+node "$root/scripts/generate-tally-responses.mjs"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 

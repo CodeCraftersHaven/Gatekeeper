@@ -61,6 +61,18 @@ export * from "./helpers/plan.js";
 export * from "./helpers/submissions.js";
 export * from "./helpers/webhooks.js";
 
+// The `/tally` panel
+export {
+    openTallyPanel,
+    peekTallyPanel,
+    useTallyPanel,
+    type TallyPanelCaller,
+    type TallyPanelCategory,
+    type TallyPanelInput,
+    type TallyPanelView,
+} from "./panel/panel.js";
+export type { TallyField, TallyHost, TallyOption, TallyStep } from "./panel/steps.js";
+
 // Services: everything that saves or reads Gatekeeper's Tally data
 export * from "./services/account.js";
 export * from "./services/approvals.js";
@@ -81,7 +93,6 @@ export {
     countTallyKeys,
     findOwnTallyKey,
     getSavedTallyApiKey,
-    getTallyAccountKey,
     migrateLegacyTallyKey,
     removeSavedTallyApiKey,
     saveTallyApiKey,
@@ -91,7 +102,7 @@ export {
     tallyCredentialChoices,
     type TallyKeyAccess,
 } from "./services/keys.js";
+export * from "./services/permissions.js";
 export * from "./services/pro.js";
-export * from "./services/tokens.js";
 export { startTallyUpdateWatcher } from "./services/updates.js";
 export { receiveTallyWebhook } from "./services/webhooks.js";

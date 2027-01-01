@@ -12,38 +12,23 @@ export async function getTallyKeyProPlan(apiKey: string): Promise<string | null>
     }
 }
 
-/** What to ask when a form is set up with a paid key, or null if there is nothing to offer. */
-export async function getTallyFormProOffer(
-    apiKey: string,
-    route: { tallyFormId: string; credentialId: string | null },
-): Promise<{ plan: string; keyProOff: boolean; partialsOn: boolean } | null> {
+/** Whether the form saves unfinished responses in Tally; false if that can't be checked. */
+export async function hasTallyPartials(apiKey: string, formId: string): Promise<boolean> {
     try {
-        const plan = await getTallyKeyProPlan(apiKey);
-        if (!plan) return null;
-
-        if (route.credentialId) {
-            const credential = await db().tallyCredential.findUnique({
-                where: { id: route.credentialId },
-                select: { proEnabled: true },
-            });
-            if (!credential?.proEnabled) return { plan, keyProOff: true, partialsOn: false };
-        }
-
-        const form = await getForm(apiKey, route.tallyFormId);
-        const partialsOn = Boolean(
-            (form as { settings?: { hasPartialSubmissions?: boolean } }).settings?.hasPartialSubmissions,
-        );
-        return { plan, keyProOff: false, partialsOn };
+        return Boolean((await getForm(apiKey, formId)).settings?.hasPartialSubmissions);
     } catch {
-        return null;
+        return false;
     }
 }
 
-/** Turns a form's Pro features on or off for the owner of its saved key. */
+/**
+ * Turns a form's Pro features on or off. With a saved key only its owner may;
+ * a one-time-key form belongs to the member tracking it and to admins.
+ */
 export async function setTallyFormPro(
     guildId: string,
     formId: string,
-    userId: string,
+    actor: { userId: string; isAdmin: boolean },
     enabled: boolean,
 ): Promise<"updated" | "untracked" | "not-owner" | "key-off"> {
     const route = await db().tallyFormRoute.findUnique({
@@ -51,45 +36,14 @@ export async function setTallyFormPro(
         include: { credential: { select: { ownerId: true, proEnabled: true } } },
     });
     if (!route) return "untracked";
-    if (route.credential?.ownerId !== userId) return "not-owner";
-    if (enabled && !route.credential.proEnabled) return "key-off";
+    const allowed = route.credential
+        ? route.credential.ownerId === actor.userId
+        : actor.isAdmin || route.trackedById === actor.userId;
+    if (!allowed) return "not-owner";
+    if (enabled && route.credential && !route.credential.proEnabled) return "key-off";
     await db().tallyFormRoute.update({
         where: { id: route.id },
         data: { proEnabled: enabled, partialsSince: enabled ? new Date() : null },
     });
     return "updated";
-}
-
-/** Applies the answer to a Pro prompt; false if this user may not answer it. */
-export async function answerTallyProPrompt(input: {
-    kind: "key" | "form";
-    id: string;
-    enabled: boolean;
-    userId: string;
-    guildId: string | null;
-    canManageGuild: boolean;
-}): Promise<boolean> {
-    const { kind, id, enabled, userId } = input;
-    if (kind === "key") {
-        const updated = await db().tallyCredential.updateMany({
-            where: { id, ownerId: userId },
-            data: { proEnabled: enabled },
-        });
-        return updated.count > 0;
-    }
-
-    const route = await db().tallyFormRoute.findUnique({
-        where: { id },
-        include: { credential: { select: { ownerId: true } } },
-    });
-    const allowed = route && route.guildId === input.guildId && (route.credential
-        ? route.credential.ownerId === userId
-        : input.canManageGuild);
-    if (!allowed) return false;
-
-    await db().tallyFormRoute.update({
-        where: { id },
-        data: { proEnabled: enabled, partialsSince: enabled ? new Date() : null },
-    });
-    return true;
 }

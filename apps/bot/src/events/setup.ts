@@ -36,7 +36,7 @@ export default eventModule({
         if ((interaction.isButton() || interaction.isChannelSelectMenu() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) && interaction.customId.startsWith('poll-')) {
             return handlePollInteraction(interaction);
         }
-        if (interaction.isButton() || interaction.isChannelSelectMenu() || interaction.isRoleSelectMenu() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) {
+        if (interaction.isButton() || interaction.isChannelSelectMenu() || interaction.isRoleSelectMenu() || interaction.isMentionableSelectMenu() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) {
             return handleSetupInteraction(interaction, { prisma: Service('prisma'), sticky: Service('sticky') });
         }
     }

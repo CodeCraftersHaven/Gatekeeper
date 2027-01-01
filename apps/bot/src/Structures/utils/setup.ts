@@ -1,6 +1,15 @@
 import type { PrismaClient } from '#utils';
 import { channelUpdater, defaultWelcomeBackgroundUrl, economyLabels } from '#utils';
 import { Sticky, stickyColors, type StickyContent } from './sticky.js';
+import { publishTallySetupPanel, tallyChannelCheck } from './tally.js';
+import {
+    changeTallyDefaultChannel,
+    describeTallyError,
+    getTallyDefaultChannel,
+    listTallyTrackGrants,
+    removeTallyTrackGrants,
+    setTallyTrackGrant,
+} from '@gatekeeper/tally-api';
 import { hashVerificationPassword, verificationPanelComponents } from './verification.js';
 import { configureTemporaryVoiceChannelPermissions } from './temporary-voice.js';
 import { disableInviteTracking, enableInviteTracking, inviteUrl, resolveInviteChannel } from './invite-tracking.js';
@@ -14,6 +23,7 @@ import {
     ContainerBuilder,
     EmbedBuilder,
     LabelBuilder,
+    MentionableSelectMenuBuilder,
     MessageFlags,
     ModalBuilder,
     PermissionFlagsBits,
@@ -27,13 +37,14 @@ import {
     VoiceChannel,
     type ButtonInteraction,
     type ChannelSelectMenuInteraction,
+    type MentionableSelectMenuInteraction,
     type ModalSubmitInteraction,
     type RoleSelectMenuInteraction,
     type StringSelectMenuInteraction,
 } from 'discord.js';
 
-export type SetupSystem = 'welcome' | 'birthdays' | 'community' | 'counting' | 'server-stats' | 'leveling' | 'reaction-roles' | 'verification' | 'economy' | 'stickies' | 'temporary-voice' | 'invite-tracking';
-type SetupInteraction = ButtonInteraction | ChannelSelectMenuInteraction | ModalSubmitInteraction | RoleSelectMenuInteraction | StringSelectMenuInteraction;
+export type SetupSystem = 'welcome' | 'birthdays' | 'community' | 'counting' | 'server-stats' | 'leveling' | 'reaction-roles' | 'verification' | 'economy' | 'stickies' | 'temporary-voice' | 'invite-tracking' | 'tally';
+type SetupInteraction = ButtonInteraction | ChannelSelectMenuInteraction | MentionableSelectMenuInteraction | ModalSubmitInteraction | RoleSelectMenuInteraction | StringSelectMenuInteraction;
 const positions = ['left', 'middle', 'right'] as const;
 
 type StickySetupDraft = StickyContent & { stickyId?: string };
@@ -90,6 +101,7 @@ function systemSelector(selected?: SetupSystem) {
             { label: 'Sticky messages', value: 'stickies', description: 'Create and manage per-channel sticky messages.', default: selected === 'stickies' },
             { label: 'Temporary voice channels', value: 'temporary-voice', description: 'Create member-owned temporary voice rooms.', default: selected === 'temporary-voice' },
             { label: 'Invite tracking', value: 'invite-tracking', description: 'One permanent invite with a tracked link per member.', default: selected === 'invite-tracking' },
+            { label: 'Tally forms', value: 'tally', description: 'Choose who can track Tally forms and where.', default: selected === 'tally' },
         ])
     );
 }
@@ -113,6 +125,7 @@ const systemLabels: Record<SetupSystem, string> = {
     stickies: 'Sticky messages',
     'temporary-voice': 'Temporary voice channels',
     'invite-tracking': 'Invite tracking',
+    tally: 'Tally forms',
 };
 
 type SystemDefinition = {
@@ -205,6 +218,11 @@ const systemDefinitions: Record<SetupSystem, SystemDefinition> = {
     'invite-tracking': {
         enable: async () => { },
         disable: async () => { },
+    },
+    // Access lives in the Tally package; tracked forms are kept.
+    tally: {
+        enable: async () => { },
+        disable: async (_prisma, guildId) => { await removeTallyTrackGrants(guildId); },
     },
 };
 
@@ -578,6 +596,7 @@ export function buildSetupOverview() {
 
 export async function buildSetupContainer(system: SetupSystem, guildId: string, prisma: PrismaClient, userId?: string) {
     const container = new ContainerBuilder().addActionRowComponents(systemSelector(system));
+    if (system === 'tally') return tallySetupContainer(container, guildId);
     if (system === 'temporary-voice') {
         const settings = await prisma.temporaryVoiceSettings.findUnique({ where: { guildId } });
         return container
@@ -917,7 +936,96 @@ async function createReactionPanelFromRoles(interaction: RoleSelectMenuInteracti
     await interaction.reply({ content: `Reaction role panel **${id}** posted in <#${channel.id}>.`, flags: MessageFlags.Ephemeral });
 }
 
+type TallyTarget = { id: string; isRole: boolean };
+
+async function tallySetupContainer(container: ContainerBuilder, guildId: string, target?: TallyTarget, notice?: string) {
+    const [defaultChannelId, grants] = await Promise.all([getTallyDefaultChannel(guildId), listTallyTrackGrants(guildId)]);
+    const mention = (id: string, isRole: boolean) => isRole ? (id === guildId ? '@everyone' : `<@&${id}>`) : `<@${id}>`;
+    const lines = grants.slice(0, 20).map(grant => {
+        const extra = grant.channelIds.map(id => `<#${id}>`).join(' ');
+        return `- ${mention(grant.targetId, grant.isRole)}: default channel${extra ? ` + ${extra}` : ''}`;
+    });
+    if (grants.length > 20) lines.push(`…and ${grants.length - 20} more. Select one below to edit it.`);
+    container
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## Tally forms\nMembers with Manage Server can always track forms in any channel. Allow other members or roles below: they use their own API keys, in the default channel and any extra channels you give them.\n\nDefault channel: **${defaultChannelId ? `<#${defaultChannelId}>` : 'Not configured'}**\n\n**Allowed to track**\n${lines.join('\n') || 'Only admins.'}${notice ? `\n\n${notice}` : ''}`))
+        .addActionRowComponents(new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
+            new ChannelSelectMenuBuilder()
+                .setCustomId('setup-tally-default')
+                .setPlaceholder('Default response channel')
+                .setMinValues(0)
+                .setMaxValues(1)
+                .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+                .setDefaultChannels(defaultChannelId ? [defaultChannelId] : []),
+        ))
+        .addActionRowComponents(new ActionRowBuilder<MentionableSelectMenuBuilder>().addComponents(
+            new MentionableSelectMenuBuilder().setCustomId('setup-tally-target').setPlaceholder('Allow or edit a member or role'),
+        ));
+
+    const grant = grants.find(entry => entry.targetId === target?.id);
+    if (target && grant) {
+        container
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(`Editing ${mention(target.id, target.isRole)}. Choose extra channels (optional):`))
+            .addActionRowComponents(new ActionRowBuilder<ChannelSelectMenuBuilder>().addComponents(
+                new ChannelSelectMenuBuilder()
+                    .setCustomId(`setup-tally-channels/${target.isRole ? 'role' : 'user'}/${target.id}`)
+                    .setPlaceholder('Extra channels they can post to')
+                    .setMinValues(0)
+                    .setMaxValues(25)
+                    .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+                    .setDefaultChannels(grant.channelIds.slice(0, 25)),
+            ))
+            .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(
+                new ButtonBuilder().setCustomId(`setup-tally-revoke/${target.id}`).setLabel('Remove access').setStyle(ButtonStyle.Danger),
+            ));
+    }
+    return container
+        .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(
+            new ButtonBuilder().setCustomId('setup-disable/tally').setLabel('Remove all access').setStyle(ButtonStyle.Danger).setDisabled(!grants.length),
+        ))
+        .addActionRowComponents(overviewButton());
+}
+
+async function handleTallySetup(interaction: SetupInteraction) {
+    if (!interaction.inCachedGuild() || !interaction.isMessageComponent()) return;
+    const [control, first = '', second = ''] = interaction.customId.split('/');
+    const guildId = interaction.guildId;
+    await interaction.deferUpdate();
+    let target: TallyTarget | undefined;
+    let notice: string | undefined;
+
+    if (control === 'setup-tally-default' && interaction.isChannelSelectMenu()) {
+        try {
+            notice = await changeTallyDefaultChannel(guildId, interaction.values[0] ?? null, {
+                assertChannel: tallyChannelCheck(interaction.guild),
+                publishPanel: (routeId, channelId) => publishTallySetupPanel(interaction.client, routeId, channelId),
+            });
+        } catch (error) {
+            notice = describeTallyError(error);
+        }
+    } else if (control === 'setup-tally-target' && interaction.isMentionableSelectMenu()) {
+        const id = interaction.values[0];
+        if (id) {
+            target = { id, isRole: interaction.roles.has(id) };
+            await setTallyTrackGrant(guildId, target.id, target.isRole);
+            if (!(await getTallyDefaultChannel(guildId))) notice = 'Without a default channel, they can only use the extra channels you choose.';
+        }
+    } else if (control === 'setup-tally-channels' && interaction.isChannelSelectMenu()) {
+        target = { id: second, isRole: first === 'role' };
+        await setTallyTrackGrant(guildId, target.id, target.isRole, interaction.values);
+    } else if (control === 'setup-tally-revoke') {
+        await removeTallyTrackGrants(guildId, first);
+    }
+
+    const container = new ContainerBuilder().addActionRowComponents(systemSelector('tally'));
+    await interaction.editReply({
+        components: [await tallySetupContainer(container, guildId, target, notice)],
+        flags: MessageFlags.IsComponentsV2,
+        allowedMentions: { parse: [] },
+    });
+}
+
 export async function handleSetupInteraction(interaction: SetupInteraction, deps: SetupDeps) {
+    if (interaction.customId.startsWith('setup-tally-')) return handleTallySetup(interaction);
     if (interaction.isStringSelectMenu() && interaction.customId === 'setup-system') {
         const system = interaction.values[0] as SetupSystem;
         if (isSetupSystem(system)) await interaction.update({ components: [await buildSetupContainer(system, interaction.guildId!, deps.prisma, interaction.user.id)], flags: MessageFlags.IsComponentsV2 });

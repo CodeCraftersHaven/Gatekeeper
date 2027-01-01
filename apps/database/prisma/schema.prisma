@@ -628,6 +628,7 @@ model TallyFormRoute {
     tallyFormId      String
     tallyFormName    String?
     guildId          String
+    trackedById      String?
     credentialUserId String?
     credentialId     String?
     channelId        String?
@@ -685,6 +686,16 @@ model TallyRefreshRequest {
 model TallyGuildSettings {
     guildId          String  @id
     defaultChannelId String?
+}
+
+/// A member or role an admin allows to track forms with their own key.
+model TallyTrackGrant {
+    guildId    String
+    targetId   String
+    isRole     Boolean  @default(false)
+    channelIds String[] @default([])
+
+    @@id([guildId, targetId])
 }
 
 model TallyApiUpdate {

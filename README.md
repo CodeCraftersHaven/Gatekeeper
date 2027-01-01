@@ -515,15 +515,25 @@ Emoji resolution supports:
 
 ### Tally Form Submissions
 
-Administrators can route completed Tally submissions to a server channel with
-`/tally set-form`. Select a saved key by nickname or omit it to enter a one-time
-key for setup and each refresh. Users can save multiple named keys with
-`/tally-key save`, and change each key's access with `/tally-key manage`:
-owner only, selected members, or everyone with access to the channel. Other
-members can request a refresh; the key owner is pinged in the form channel and
-must approve within ten minutes. Removing a key stops automatic polling for
-its forms; subsequent refreshes require a one-time key. Use `/tally form remove`
-and its server-specific autocomplete to stop tracking a form.
+`/tally` is the only Tally command. It takes your API key (the optional `apikey`
+option, or a private form if you leave it empty), checks your plan, and opens a
+private panel with one select menu per category: server forms, saved keys,
+forms, submissions, insights, workspaces, team and webhooks. Pro and Business
+actions appear only on a paid plan, webhooks appear only for bot owners
+(`OWNER_IDS`), and deletions ask for confirmation. The
+panel's key is held in memory for 15 minutes and is saved only if you choose to.
+
+Administrators can track forms into any channel, manage every tracked form, and
+set the default channel. They allow other members or roles to track forms under
+`/setup` → **Tally forms**, choosing the extra channels each may use besides the
+default. Those members manage only the forms they track.
+
+To track a form, pick it under **Server forms**, then a channel and a key. Without
+a saved key, each refresh asks for one. Users can save several named keys and set
+who may use each without asking: only the owner, selected members, or everyone
+with access to the channel. Other members can request a refresh; the key owner is
+pinged in the form channel and must approve within ten minutes, admins included.
+Deleting a saved key stops automatic polling for its forms.
 
 New responses post almost immediately. Registering a form creates a webhook on
 it in Tally, pointing to `<API_BASE_URL>/tally/webhook/<route-id>` and signed
@@ -531,10 +541,10 @@ with its own secret. The API verifies and queues the response, then notifies the
 bot through Postgres. This requires the API to run, and `API_BASE_URL` to be a
 public address (instant delivery is skipped for `localhost`). This also works for
 one-time-key forms, because delivery needs no API key. Forms tracked earlier are
-connected on their next refresh or scheduled check, or by running
-`/tally set-form` again. Removing a form deletes its webhook only when the person
-removing it owns the linked saved key; otherwise delete it in Tally. After
-changing `API_BASE_URL`, run `/tally set-form` again for each form.
+connected on their next refresh or scheduled check, or by tracking them again.
+Removing a form deletes its webhook only when the person removing it owns the
+linked saved key; otherwise delete it in Tally. After changing `API_BASE_URL`,
+track each form again.
 
 Saved keys are encrypted at rest with AES-256-GCM and are never shown again;
 one-time keys are used only for the requested action and are not saved to the
@@ -567,7 +577,7 @@ the deployment environment and rotate any previously exposed key.
 
 Keys on a paid Tally plan (read from `GET /users/me`) are asked whether to use
 Pro features when saved, and again for each form. Change either choice later
-with `/tally-key pro` or `/tally pro`. Both must be on.
+in the `/tally` panel, under **My keys** or **Server forms**. Both must be on.
 
 - **Unfinished responses** post to the form's channel marked *Unfinished*, and
   the same message updates as answers change or the response is completed.
@@ -575,11 +585,12 @@ with `/tally-key pro` or `/tally pro`. Both must be on.
   webhook for these, so saved-key forms are checked about once a minute and
   one-time-key forms only on **Refresh**. Unfinished responses are followed for
   seven days.
-- `/tally-insights dropoff|analytics` shows per-question drop-off totals and
-  visit, completion and audience figures. It needs a saved key, access to the
-  form's channel, and permission to use that key.
-- `/tally-account workspace|folder|team` manages workspaces, folders, members
-  and invites with your own key only. Destructive actions ask for confirmation.
+- **Insights** shows per-question drop-off totals and visit, completion and
+  audience figures for your own forms. **Shared form insights** (under **Server
+  forms**) does the same for a tracked Pro form, and needs a saved key, access to
+  the form's channel, and permission to use that key.
+- **Workspaces** and **Team** manage workspaces, folders, members and invites
+  with your own key only.
 
 #### `@gatekeeper/tally-api`
 
@@ -595,10 +606,13 @@ messages, buttons and modals.
 - `src/requests/<area>/` holds one typed function per Tally endpoint. These take
   the API key as an argument.
 - `src/types.ts` holds the types, with a quick reference at the top.
+- `src/responses.ts` holds every API response written out in full, such as
+  `TallySubmissionDetail`. `types.ts` re-exports it.
 - `src/helpers/` holds answer formatting, signature checks, key encryption and
   report formatting.
 - `src/openapi.ts` is generated with `openapi-typescript` from
-  https://developers.tally.so/api-reference/openapi.json.
+  https://developers.tally.so/api-reference/openapi.json. `npm run tally:types`
+  regenerates it and `responses.ts`.
 
 ```ts
 import { getForm, getSavedTallyApiKey } from "@gatekeeper/tally-api";

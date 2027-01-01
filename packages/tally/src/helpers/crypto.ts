@@ -58,7 +58,7 @@ export function decryptTallyKey(encrypted: string, hexKey: string): string {
         ]).toString("utf8");
     } catch {
         throw new Error(
-            "Saved Tally API key could not be decrypted. Save a replacement with `/tally-key save`.",
+            "Saved Tally API key could not be decrypted. Delete it in `/tally` and save a new one.",
         );
     }
 }

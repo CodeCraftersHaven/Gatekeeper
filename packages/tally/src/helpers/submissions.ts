@@ -39,10 +39,10 @@ function parseSubmissionsPage(value: unknown): SubmissionsPage {
                 ) {
                     return [];
                 }
-                return [{ uuid: field.uuid, type: field.type, title: field.title }];
+                return [field as unknown as TallyQuestionField];
             })
             : [];
-        return [{ id: item.id, title: item.title, fields }];
+        return [{ ...item, fields } as unknown as TallyQuestion];
     });
 
     const submissions = value.submissions.map((item): TallySubmission => {
@@ -61,23 +61,11 @@ function parseSubmissionsPage(value: unknown): SubmissionsPage {
                     throw new Error("Tally API returned an invalid submission response");
                 }
 
-                return {
-                    questionId: response.questionId,
-                    answer: response.answer,
-                    ...(typeof response.formattedAnswer === "string"
-                        ? { formattedAnswer: response.formattedAnswer }
-                        : {}),
-                };
+                return response as unknown as TallyResponse;
             })
             : [];
 
-        return {
-            id: item.id,
-            formId: item.formId,
-            submittedAt: item.submittedAt,
-            ...(typeof item.isCompleted === "boolean" ? { isCompleted: item.isCompleted } : {}),
-            responses,
-        };
+        return { ...item, responses } as unknown as TallySubmission;
     });
 
     if (typeof value.hasMore !== "boolean") {
