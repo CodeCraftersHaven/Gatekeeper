@@ -49,7 +49,7 @@ export async function buildLiveStatusPayload(
         for (const acc of live) {
             const label = getProvider(acc.platform)?.label ?? acc.platform;
             const category = categories.get(acc.id);
-            lines.push(`• <@${acc.userId}> — **${label}**: \`${acc.handle}\`${category ? ` — ${escapeMarkdown(category.replace(/[\r\n]+/g, " "))}` : ""}`);
+            lines.push(`• <@${acc.userId}> — **${label}**: [\`${acc.handle}\`${category ? ` — ${escapeMarkdown(category.replace(/[\r\n]+/g, " "))}` : ""}](<${acc.url}>)`);
         }
     } else {
         lines.push("### ⚫ No one is live right now");
