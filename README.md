@@ -546,6 +546,15 @@ Admins, the form's tracker and members allowed on its saved key repost directly.
 Anyone else with access to the channel sends an approval request there, which the
 tracker or an admin has ten minutes to answer.
 
+**Submissions → Search responses** searches a form's first 20 completed
+responses by Discord user ID, email, name (questions with "name" in the title) or
+any answer; leave every field empty to see them all. Results are private and are
+fetched from Tally, then held in memory for two minutes. It is offered to holders
+of the form's key, typed or saved on their profile, and to members approved on a
+tracked form's saved key, who need no key of their own (anyone but the owner must
+also see the form's channel). Being an admin is not enough. A Discord ID is only
+found if the form collects it, for example in a `discord_id` hidden field.
+
 New responses post almost immediately. Registering a form creates a webhook on
 it in Tally, pointing to `<API_BASE_URL>/tally/webhook/<route-id>` and signed
 with its own secret. The API verifies and queues the response, then notifies the

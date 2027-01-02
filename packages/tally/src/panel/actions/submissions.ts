@@ -3,14 +3,26 @@ import { deleteSubmission } from "../../requests/submissions/deleteSubmission.js
 import { getSubmission } from "../../requests/submissions/getSubmission.js";
 import { listSubmissions } from "../../requests/submissions/listSubmissions.js";
 import { describeTallyError } from "../../services/errors.js";
+import { findOwnTallyKey, getSavedTallyApiKey } from "../../services/keys.js";
 import { findTallyPosts, listStoredTallyResponses, listVisibleTallyForms, postTallyResponse } from "../../services/posts.js";
+import {
+    clearTallySearchCache,
+    fetchTallySearchRows,
+    getApprovedTallyKey,
+    listApprovedTallyForms,
+    listOwnTallyKeyIds,
+    searchTallyRows,
+    TALLY_SEARCH_LIMIT,
+} from "../../services/search.js";
 import {
     confirmOrStop,
     done,
     fetchTallyForms,
+    form,
     pick,
     pickForm,
     report,
+    type TallyAction,
     type TallyCategory,
     type TallyFlow,
     type TallyFlowContext,
@@ -35,6 +47,93 @@ async function* pickSubmission(ctx: TallyFlowContext): TallyFlow<{ formId: strin
     );
     return { formId: item.id, submissionId };
 }
+
+interface SearchableForm {
+    formId: string;
+    name: string;
+    source: string;
+    apiKey: () => Promise<string | null>;
+}
+
+/** Forms from the typed key, then the member's saved keys, then keys they're approved on. */
+async function listSearchableForms(ctx: TallyFlowContext): Promise<{ forms: SearchableForm[]; failed: boolean }> {
+    const forms = new Map<string, SearchableForm>();
+    let failed = false;
+    const addFrom = async (source: string, getKey: () => Promise<string | null>) => {
+        try {
+            const apiKey = await getKey();
+            if (!apiKey) return;
+            for (const item of await fetchTallyForms(apiKey)) {
+                if (forms.has(item.id)) continue;
+                forms.set(item.id, { formId: item.id, name: item.name || "Untitled", source, apiKey: getKey });
+            }
+        } catch {
+            failed = true;
+        }
+    };
+
+    if (ctx.apiKey) await addFrom("this panel's key", async () => ctx.apiKey);
+    for (const id of await listOwnTallyKeyIds(ctx.actor.userId)) {
+        await addFrom("your saved key", async () =>
+            (await findOwnTallyKey(ctx.actor.userId, id)) ? getSavedTallyApiKey(id) : null,
+        );
+    }
+    for (const route of await listApprovedTallyForms(ctx.guildId, ctx.actor, ctx.host.canViewChannel)) {
+        if (forms.has(route.formId)) continue;
+        forms.set(route.formId, {
+            formId: route.formId,
+            name: route.name,
+            source: "approved for you",
+            apiKey: () => getApprovedTallyKey(ctx.guildId, route.formId, ctx.actor, ctx.host.canViewChannel),
+        });
+    }
+    return { forms: [...forms.values()], failed };
+}
+
+const searchAction: TallyAction = {
+    id: "search",
+    label: "Search responses",
+    description: `Private; the first ${TALLY_SEARCH_LIMIT} per form`,
+    keyless: true,
+    async available(ctx) {
+        if (ctx.apiKey) return true;
+        if ((await listOwnTallyKeyIds(ctx.actor.userId)).length) return true;
+        return (await listApprovedTallyForms(ctx.guildId, ctx.actor, ctx.host.canViewChannel)).length > 0;
+    },
+    async *run(ctx) {
+        const { forms, failed } = await listSearchableForms(ctx);
+        const formId = yield* pick(
+            "Choose a form to search",
+            forms.map((item) => ({ label: item.name, value: item.formId, description: `${item.formId} • ${item.source}` })),
+            failed ? "Your Tally forms couldn't be read. Check your key and try again." : "There are no forms you can search.",
+        );
+        const chosen = forms.find((item) => item.formId === formId);
+        if (!chosen) return done("That form wasn't found.");
+
+        const answers = yield* form("Search (leave empty for all)", [
+            { id: "discordId", label: "Discord user ID" },
+            { id: "email", label: "Email" },
+            { id: "name", label: "Name" },
+            { id: "text", label: "Any answer contains" },
+        ]);
+        // Fetched after the form is answered, in case access changed while it was open.
+        const apiKey = await chosen.apiKey();
+        if (!apiKey) return done("You no longer have access to that form.");
+
+        const rows = await fetchTallySearchRows(apiKey, formId);
+        const matches = searchTallyRows(rows, answers);
+        return report(
+            `## ${chosen.name}\n${matches.length} of ${rows.length} responses (first ${TALLY_SEARCH_LIMIT} completed at most)`,
+            matches.map((match) => [
+                `\n**Response \`${match.id}\`** • ${match.submittedAt.slice(0, 16).replace("T", " ")} UTC`,
+                ...match.qa.map((pair) =>
+                    `${match.matched.has(pair.key) ? "🔎 " : ""}**${pair.question}**: ${pair.answer || "_No answer_"}`,
+                ),
+            ].join("\n")),
+            "No responses match.",
+        );
+    },
+};
 
 export const submissionCategory: TallyCategory = {
     id: "submissions",
@@ -118,6 +217,7 @@ export const submissionCategory: TallyCategory = {
                 }
             },
         },
+        searchAction,
         {
             id: "view",
             label: "View a response",
@@ -140,6 +240,7 @@ export const submissionCategory: TallyCategory = {
                 const { formId, submissionId } = yield* pickSubmission(ctx);
                 yield* confirmOrStop(`Permanently delete response \`${submissionId}\`?`);
                 await deleteSubmission(ctx.apiKey, formId, submissionId);
+                clearTallySearchCache(formId);
                 return done("Response deleted.");
             },
         },

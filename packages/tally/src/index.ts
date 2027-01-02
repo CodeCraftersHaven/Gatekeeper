@@ -91,6 +91,7 @@ export {
     type TallyPostApprovalRequest,
     type TallyPostHost,
 } from "./services/posts.js";
+export { fetchTallySearchRows, searchTallyRows, type TallySearchCriteria } from "./services/search.js";
 export * from "./services/forms.js";
 export * from "./services/insights.js";
 export {

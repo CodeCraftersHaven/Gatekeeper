@@ -364,7 +364,7 @@ export function renderTallyPanel(view: TallyPanelView, guild: Guild) {
 
     if ("categories" in view) {
         container.addTextDisplayComponents(text(view.keyless
-            ? "## Tally\n-# Opened without an API key: you can view responses posted in channels you can see."
+            ? "## Tally\n-# Opened without typing an API key: only viewing and searching responses you have access to."
             : `## Tally\nPlan: **${view.plan}**\n-# Your API key is held in memory for 15 minutes. It is not saved unless you choose to save it, and it can never be viewed.`,
         ));
         for (const category of view.categories) {
